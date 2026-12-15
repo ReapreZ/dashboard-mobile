@@ -278,6 +278,37 @@ label.feld { display: block; font-size: 12.5px; color: var(--leise); margin-bott
 .durchzeile .kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .durchzeile .medrechts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .durchdatum { font-size: 11px; color: var(--leise); white-space: nowrap; }
+/* Case Opening am Wuerfel. Farben kommen aus den --wr-Variablen, die jede
+   Oberflaeche selbst setzt. */
+.wrolle{position:relative;overflow:hidden;height:176px;margin-top:12px;border-radius:10px;
+background:var(--wr-bg);border:1px solid var(--wr-rand);cursor:pointer;user-select:none}
+.wrolle[hidden]{display:none}
+.wrband{position:absolute;left:0;top:14px;display:flex;gap:8px;will-change:transform}
+.wrzeiger{position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;
+background:var(--wr-acc);z-index:3;transform-origin:50% 0}
+.wrkachel{box-sizing:border-box;flex:0 0 100px;width:100px;height:146px;overflow:hidden;
+position:relative;background:var(--wr-karte);border-bottom:5px solid var(--kf,#b0c3d9);
+display:flex;align-items:center;justify-content:center;text-align:center;
+color:var(--wr-text);font-size:12.5px;line-height:1.3;border-radius:5px 5px 0 0}
+.wrkachel img,.wrkachel .medcover{position:absolute;inset:0;width:100%;height:100%;
+flex:none;border:0;border-radius:0;object-fit:cover;pointer-events:none}
+.wrkachel .wrtext{padding:6px;overflow-wrap:anywhere}
+.wrkachel.quatsch{flex-direction:column;gap:6px;padding:6px;overflow-wrap:anywhere}
+.wrkachel.quatsch i{font-style:normal;font-size:34px;line-height:1}
+.wrkachel.sieg{z-index:2;animation:wrsieg .7s ease-out forwards;box-shadow:0 0 0 3px var(--kf)}
+.wrkachel.quatsch.halt{animation:wrwackel .5s ease-in-out}
+.wrolle.fertig .wrkachel:not(.sieg){opacity:.28;transition:opacity .4s}
+.wrolle.fertig .wrzeiger{opacity:0;transition:opacity .3s}
+.wrolle.beben{animation:wrbeben .5s linear}
+.wrregen{position:absolute;top:-34px;font-size:22px;z-index:4;pointer-events:none;
+animation:wrregen var(--d) linear var(--v) forwards}
+@keyframes wrsieg{0%{transform:scale(1)}35%{transform:scale(1.14) rotate(-3deg)}
+65%{transform:scale(1.02) rotate(2deg)}100%{transform:scale(1.07)}}
+@keyframes wrwackel{0%,100%{transform:rotate(0)}25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
+@keyframes wrbeben{0%,100%{transform:translate(0)}20%{transform:translate(-5px,2px)}
+40%{transform:translate(5px,-2px)}60%{transform:translate(-4px,-1px)}80%{transform:translate(3px,1px)}}
+@keyframes wrregen{to{transform:translateY(230px) rotate(var(--r))}}
+.wrolle { --wr-bg: var(--bg); --wr-karte: var(--karte2); --wr-rand: var(--rand); --wr-acc: var(--akzent); --wr-text: var(--text); margin-bottom: 10px; }
 /* Loeschen-X oben rechts, mit genug Flaeche fuer den Daumen */
 .medweg { flex: 0 0 auto; align-self: flex-start; color: var(--leise); font-size: 18px; line-height: 1;
   padding: 6px 8px; margin: -4px -4px 0 0; opacity: .7; font-weight: 400; cursor: pointer; }
@@ -3012,7 +3043,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 32;
+const VERSION = 33;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -3987,6 +4018,163 @@ function medienInfoHtml(kat, titel) {
     (/^https?:\/\//.test(m.url) ? "<div class=\"medinfo\"><a href=\"" + esc(m.url) + "\" target=\"_blank\" rel=\"noopener\">Mehr Infos</a></div>" : "");
 }
 
+// Case Opening fuer "Was als naechstes". Der Sieger steht vorher fest, die Rolle
+// zeigt ihn nur. Dieser Block steht wortgleich in aktionen.py (WUERFEL_JS) und
+// in Mobile/index.html, ein Test vergleicht beide.
+// o: el (die .wrolle), sieger, topf, versuch (1, 2, ...), todos (Texte fuer
+// Quatsch-Kacheln), bild(v) (Cover-Element oder null), ton, fertig(ergebnis).
+function wuerfelStufe(note) {
+  if (note >= 8.5) return { name: "Legendär", farbe: "#e4ae39", rang: 4 };
+  if (note >= 8) return { name: "Episch", farbe: "#d32ce6", rang: 3 };
+  if (note >= 7) return { name: "Selten", farbe: "#8847ff", rang: 2 };
+  if (note >= 1) return { name: "Solide", farbe: "#4b69ff", rang: 1 };
+  return { name: "Wundertüte", farbe: "#b0c3d9", rang: 0 };
+}
+function wuerfelSpruch(versuch, rang) {
+  const s = versuch >= 10 ? ["Versuch " + versuch + ". Der Würfel streikt, es gibt jetzt nur noch das hier."]
+    : versuch >= 6 ? ["Versuch " + versuch + ". Ab jetzt zählt das als Sport.",
+      "Versuch " + versuch + ". Der Würfel hat Feierabend beantragt.",
+      "Versuch " + versuch + ". Bei 10 entscheide ich."]
+    : versuch >= 4 ? ["In der Zeit wärst du schon mittendrin.", "Der Würfel nimmt das langsam persönlich.",
+      "Du weißt schon, dass du die Liste selbst geschrieben hast?"]
+    : versuch === 3 ? ["Dritter Versuch. Du hast doch längst einen Favoriten.", "Aller guten Dinge sind drei. Jetzt aber."]
+    : versuch === 2 ? ["Ah, der Erste war dir nicht gut genug.", "Zweite Meinung eingeholt."]
+    : rang === 4 ? ["Goldener Drop! Das lehnt man nicht ab.", "Legendär. In CS2 wäre das jetzt eine Anzahlung."]
+    : rang === 0 ? ["Keine Note bekannt. Klassisches Überraschungsei."]
+    : ["Das Schicksal hat gesprochen.", "Keine Diskussion, der wird genommen.", "Der Würfel kennt dich besser als du."];
+  return s[Math.floor(Math.random() * s.length)];
+}
+let wuerfelAudio = null;
+function wuerfelTon(freq, dauer, art, laut, ab) {
+  try {
+    const K = window.AudioContext || window.webkitAudioContext;
+    if (!K) return;
+    if (!wuerfelAudio) wuerfelAudio = new K();
+    if (wuerfelAudio.state === "suspended") wuerfelAudio.resume();
+    const t = wuerfelAudio.currentTime + (ab || 0);
+    const o = wuerfelAudio.createOscillator(), g = wuerfelAudio.createGain();
+    o.type = art; o.frequency.setValueAtTime(freq, t);
+    if (art === "sawtooth") o.frequency.linearRampToValueAtTime(freq * 0.82, t + dauer);
+    g.gain.setValueAtTime(laut, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dauer);
+    o.connect(g); g.connect(wuerfelAudio.destination);
+    o.start(t); o.stop(t + dauer);
+  } catch (e) { /* ohne Ton geht es auch */ }
+}
+function wuerfelRolle(o) {
+  const ZIEL = 46, ANZAHL = 54, BREITE = 108;
+  const zuf = (a) => a[Math.floor(Math.random() * a.length)];
+  const stufe = wuerfelStufe(o.sieger.note);
+  const streik = o.versuch >= 10;
+  const quatsch = [["📺", "10 Stunden Werbung"], ["🦆", "Eine Ente. Einfach eine Ente."],
+    ["🧦", "Socken sortieren"], ["🥔", "Kartoffel, Director's Cut"], ["🔄", "Windows Update 37 %"],
+    ["🪑", "Wand anstarren, Staffel 2"], ["🧾", "Steuer machen in 4K"], ["🐌", "Schneckenrennen live"]]
+    .concat((o.todos || []).map((t) => ["📋", "Stattdessen: " + t]));
+  const band = document.createElement("div"), zeiger = document.createElement("div");
+  band.className = "wrband"; zeiger.className = "wrzeiger";
+  o.el.className = "wrolle"; o.el.hidden = false;
+  o.el.replaceChildren(zeiger, band);
+  const kachelTitel = (v) => {
+    const k = document.createElement("div");
+    k.className = "wrkachel"; k.title = v.titel;
+    k.style.setProperty("--kf", wuerfelStufe(v.note).farbe);
+    const t = document.createElement("span");
+    t.className = "wrtext"; t.textContent = v.titel; k.appendChild(t);
+    const b = o.bild(v);
+    if (b) k.appendChild(b);
+    return k;
+  };
+  const kachelQuatsch = () => {
+    const q = zuf(quatsch), k = document.createElement("div");
+    k.className = "wrkachel quatsch"; k.dataset.text = q[1];
+    const i = document.createElement("i"), t = document.createElement("span");
+    i.textContent = q[0]; t.textContent = q[1]; k.append(i, t);
+    return k;
+  };
+  // Hoechstens 14 verschiedene Titel, damit das Handy nicht 50 Cover laedt.
+  const mische = o.topf.slice().sort(() => Math.random() - 0.5).slice(0, 14);
+  for (let i = 0; i < ANZAHL; i++) {
+    if (i === ZIEL || (streik && i % 7 !== 3)) band.appendChild(kachelTitel(o.sieger));
+    else if (i === ZIEL - 1 || i % 7 === 3) band.appendChild(kachelQuatsch());
+    else band.appendChild(kachelTitel(mische[i % mische.length]));
+  }
+  const pos = (i) => o.el.clientWidth / 2 - i * BREITE - 50;
+  const setze = (x) => { band.style.transform = "translateX(" + x + "px)"; };
+  // Jeder dritte Wurf bleibt erst auf dem Quatsch davor stehen.
+  const falsch = !streik && Math.random() < 0.34;
+  const start = pos(3), ende = pos(ZIEL);
+  const halt = falsch ? pos(ZIEL - 1) - 30 + Math.random() * 20 : ende + 30 - Math.random() * 60;
+  let aus = false, rahmen = 0, uhr = 0, letzte = -1;
+  const ticken = (x) => {
+    const i = Math.round((pos(0) - x) / BREITE);
+    if (i === letzte) return;
+    letzte = i;
+    zeiger.animate([{ transform: "rotate(7deg)" }, { transform: "rotate(0)" }], { duration: 110 });
+    if (o.ton) wuerfelTon(900 + (i % 2) * 160, 0.03, "square", 0.03);
+  };
+  const fahre = (von, bis, dauer, kurve, danach) => {
+    let t0 = null;
+    const bild = (t) => {
+      if (aus) return;
+      if (t0 === null) t0 = t;
+      const p = Math.min((t - t0) / dauer, 1), x = von + (bis - von) * kurve(p);
+      setze(x); ticken(x);
+      if (p < 1) rahmen = requestAnimationFrame(bild); else danach();
+    };
+    rahmen = requestAnimationFrame(bild);
+  };
+  const schluss = () => {
+    if (aus) return;
+    aus = true; clearTimeout(uhr); cancelAnimationFrame(rahmen);
+    setze(ende);
+    band.children[ZIEL].classList.add("sieg");
+    o.el.classList.add("fertig");
+    if (o.ton) (stufe.rang >= 3 ? [523, 659, 784, 1047, 1319] : [523, 659, 784]).forEach((f, i) =>
+      wuerfelTon(f, 0.28, "triangle", 0.09, i * 0.09));
+    if (stufe.rang === 4) {
+      o.el.classList.add("beben");
+      for (let i = 0; i < 26; i++) {
+        const r = document.createElement("span");
+        r.className = "wrregen"; r.textContent = zuf(["🍿", "🎉", "⭐", "🦆"]);
+        r.style.left = Math.random() * 96 + "%";
+        r.style.setProperty("--d", 1.1 + Math.random() * 1.2 + "s");
+        r.style.setProperty("--v", Math.random() * 0.9 + "s");
+        r.style.setProperty("--r", Math.random() * 500 - 250 + "deg");
+        o.el.appendChild(r);
+      }
+    }
+    const nah = band.children[ZIEL - 1].dataset.text;
+    o.fertig({ stufe, spruch: wuerfelSpruch(o.versuch, stufe.rang) +
+      (falsch && nah ? " Knapp vorbei an: " + nah.replace("Stattdessen: ", "") + "." : "") });
+  };
+  // Antippen ueberspringt, wer keine Bewegung will, sieht nur das Ergebnis.
+  o.el.onclick = schluss;
+  setze(start);
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) schluss();
+  else fahre(start, start + 46, 260, (p) => Math.sin(p * Math.PI / 2), () =>
+    fahre(start + 46, halt, 5000, (p) => 1 - Math.pow(1 - p, 4), () => {
+      if (!falsch) { uhr = setTimeout(schluss, 250); return; }
+      band.children[ZIEL - 1].classList.add("halt");
+      if (o.ton) [311, 294, 277, 233].forEach((f, i) => wuerfelTon(f, i === 3 ? 0.6 : 0.22, "sawtooth", 0.05, i * 0.24));
+      uhr = setTimeout(() => fahre(halt, ende, 420, (p) => 1 - Math.pow(1 - p, 3), schluss), 1350);
+    }));
+  return { weg: () => { aus = true; clearTimeout(uhr); cancelAnimationFrame(rahmen); o.el.hidden = true; o.el.replaceChildren(); } };
+}
+
+// Ergebnis der Rolle fuer renderMedien, versuch zaehlt bis zum Start oder Umfiltern.
+let medWurf = null, medVersuch = 0, medRolle = null;
+let medTon = true;
+try { medTon = localStorage.getItem("wuerfelton") !== "aus"; } catch (e) { /* egal */ }
+function medWurfWeg() {
+  if (medRolle) medRolle.weg();
+  medRolle = null; medWurf = null; medVersuch = 0; medVorschlag = null;
+}
+function medWuerfelTodos() {
+  return alleTodos().filter((t) => !t.done && t.text.length <= 42 && !["Termine", "Gesundheit"].includes(t.sektion))
+    .sort((x, y) => (x.due ? x.due.getTime() : Infinity) - (y.due ? y.due.getTime() : Infinity) || 0)
+    .slice(0, 12).map((t) => t.text);
+}
+
 function medienWegHtml(kat, titel, wo, fertig) {
   return "<span class=\"medweg\" role=\"button\" aria-label=\"Eintrag löschen\" data-aktion=\"medien-weg-frage\"" +
     " data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\" data-wo=\"" + wo +
@@ -4035,6 +4223,9 @@ function renderMedien() {
     MEDIEN_KAT.map((k) => "<option value=\"" + k[0] + "\"" + (medWuerfelKat === k[0] ? " selected" : "") +
       ">" + k[4] + "</option>").join("") + "</select>" + medWuerfelFilterHtml(m.backlog, durch));
   if (medVorschlag) {
+    if (medWurf) b.push("<div class=\"medzeile\" style=\"margin:8px 0\">" + medienCoverHtml(medVorschlag.kat, medVorschlag.titel, "gross") +
+      "<div class=\"medmitte\"><span class=\"medpill\" style=\"color:#111;border-color:transparent;background:" + medWurf.stufe.farbe + "\">" +
+      esc(medWurf.stufe.name) + "</span><div class=\"hilfetext\" style=\"margin-top:6px\">" + esc(medWurf.spruch) + "</div></div></div>");
     b.push("<div style=\"margin:2px 0\"><strong>" + esc(medVorschlag.titel) + "</strong> " +
       "<span class=\"zusatz\">" + esc(medVorschlag.typ) + "</span>" +
       ((medVorschlag.plattform || medVorschlag.durch || medVorschlag.zusatz) ? "<div class=\"hilfetext\">" +
@@ -4045,7 +4236,7 @@ function renderMedien() {
   } else {
     b.push("<button class=\"knopf\" data-aktion=\"medien-wuerfeln\">Würfeln</button>");
   }
-  b.push("</div>");
+  b.push("<button class=\"chip leise\" data-aktion=\"medien-wuerfelton\" style=\"margin-top:8px\">" + (medTon ? "Ton an" : "Ton aus") + "</button></div>");
 
   // pos ist die Stelle in der Datei, danach sortiert "Hinzugefügt".
   const dabei = medSortiere("dabei", m.dabei.filter((d) => d.kat === medKat)
@@ -4145,14 +4336,13 @@ function renderMedien() {
   $("#med-wkat").addEventListener("change", (ev) => {
     medWuerfelKat = ev.target.value;
     medWuerfelFilter = { status: "offen", genre: "", plat: "", note: "" };
-    medVorschlag = null;
+    medWurfWeg();
     renderMedien();
   });
   document.querySelectorAll(".med-wfilter").forEach((s) => {
     s.addEventListener("change", () => {
       medWuerfelFilter[s.dataset.feld] = s.value;
-      if (s.dataset.feld !== "status") return;
-      medVorschlag = null;
+      medWurfWeg();
       renderMedien();   // Genre und Plattform haengen an der Auswahl
     });
   });
@@ -5206,7 +5396,7 @@ const AKTIONEN = {
   "medien-start": async (el) => {
     const { kat, titel } = el.dataset;
     sheetZu();
-    medVorschlag = null;
+    medWurfWeg();
     const wl = "Medien/" + medienKat(kat)[2];
     await mitToast(() => transaktion([wl],
       (texte) => ({ [wl]: medienAufstarten(texte[wl], titel).text }),
@@ -5240,7 +5430,26 @@ const AKTIONEN = {
     const m = parseMedienAlle(medienWlTexte());
     const topf = medWuerfelTopf(m.backlog, parseGeschautAlle(medienGlTexte()));
     if (!topf.length) { toast("Kein Titel passt, nimm einen Filter raus", true); return; }
-    medVorschlag = topf[Math.floor(Math.random() * topf.length)];
+    const sieger = topf[Math.floor(Math.random() * topf.length)];
+    const mitNote = (x) => Object.assign({}, x, { note: medQuellnote(x) });
+    if (medRolle) medRolle.weg();
+    medVersuch += 1;
+    // Die Rolle ersetzt den Inhalt der Karte, danach baut renderMedien sie neu.
+    const karte = $("#med-wuerfelkarte"), el = document.createElement("div");
+    karte.replaceChildren(el);
+    medRolle = wuerfelRolle({ el, sieger: mitNote(sieger), topf: topf.map(mitNote), versuch: medVersuch,
+      todos: medWuerfelTodos(), ton: medTon,
+      bild: (x) => { const t = document.createElement("template"); t.innerHTML = medienCoverHtml(x.kat, x.titel);
+        const c = t.content.firstElementChild; return c.dataset.cover ? c : null; },
+      fertig: (r) => setTimeout(() => {
+        medRolle = null; medWurf = r; medVorschlag = sieger;
+        if (karte.isConnected) renderMedien();
+      }, r.stufe.rang === 4 ? 2400 : 1300) });
+    coverNachladen();
+  },
+  "medien-wuerfelton": () => {
+    medTon = !medTon;
+    try { localStorage.setItem("wuerfelton", medTon ? "an" : "aus"); } catch (e) { /* egal */ }
     renderMedien();
   },
   "medien-titel-menue": (el) => medienBearbeitenSheet(el.dataset.kat, el.dataset.titel, el.dataset.zusatz, false, el.dataset.plattform),
@@ -5311,7 +5520,7 @@ const AKTIONEN = {
     medKat = el.dataset.kat;
     medWuerfelKat = medKat;   // der Wuerfel folgt dem Untertab
     medWuerfelFilter = { status: "offen", genre: "", plat: "", note: "" };
-    medVorschlag = null;
+    medWurfWeg();
     try { localStorage.setItem("medkat", medKat); } catch (e) { /* egal */ }
     renderMedien();
     window.scrollTo(0, 0);
