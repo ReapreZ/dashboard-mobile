@@ -3039,7 +3039,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 36;
+const VERSION = 37;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -4057,7 +4057,7 @@ function wuerfelTon(freq, dauer, art, laut, ab) {
   } catch (e) { /* ohne Ton geht es auch */ }
 }
 function wuerfelRolle(o) {
-  const ZIEL = 46, ANZAHL = 54, BREITE = 108;
+  const ZIEL = 46, BREITE = 108;
   const zuf = (a) => a[Math.floor(Math.random() * a.length)];
   const stufe = wuerfelStufe(o.sieger.note);
   const streik = o.versuch >= 10;
@@ -4065,6 +4065,9 @@ function wuerfelRolle(o) {
   band.className = "wrband"; zeiger.className = "wrzeiger";
   o.el.className = "wrolle"; o.el.hidden = false;
   o.el.replaceChildren(zeiger, band);
+  // So viele Kacheln, wie links und rechts vom Zeiger sichtbar sind, damit
+  // die Rolle auch auf breiten Bildschirmen nie ins Leere laeuft.
+  const RAND = Math.ceil(o.el.clientWidth / 2 / BREITE) + 1;
   const kachelTitel = (v) => {
     const k = document.createElement("div");
     k.className = "wrkachel"; k.title = v.titel;
@@ -4077,13 +4080,13 @@ function wuerfelRolle(o) {
   };
   // Hoechstens 14 verschiedene Titel, damit das Handy nicht 50 Cover laedt.
   const mische = o.topf.slice().sort(() => Math.random() - 0.5).slice(0, 14);
-  for (let i = 0; i < ANZAHL; i++) {
+  for (let i = 0; i <= ZIEL + RAND; i++) {
     if (i === ZIEL || streik) band.appendChild(kachelTitel(o.sieger));
     else band.appendChild(kachelTitel(mische[i % mische.length]));
   }
   const pos = (i) => o.el.clientWidth / 2 - i * BREITE - 50;
   const setze = (x) => { band.style.transform = "translateX(" + x + "px)"; };
-  const start = pos(3), ende = pos(ZIEL);
+  const start = pos(RAND), ende = pos(ZIEL);
   const halt = ende + 30 - Math.random() * 60;
   let aus = false, rahmen = 0, uhr = 0, letzte = -1;
   const ticken = (x) => {
