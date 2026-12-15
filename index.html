@@ -3039,7 +3039,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 35;
+const VERSION = 36;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -3823,7 +3823,7 @@ function trainingTagSheet() {
 
 let medVorschlag = null;   // aktueller Wuerfel-Vorschlag
 let medWuerfelKat = "";    // Kategorie, aus der gewuerfelt wird
-let medWuerfelFilter = { status: "offen", genre: "", plat: "", note: "" };
+let medWuerfelFilter = { status: "offen", genre: [], plat: "", note: "" };
 
 // Aktiver Untertab. Der Reiter zeigt immer genau eine Kategorie, sonst
 // scrollt man am Handy ewig an fremden Listen vorbei. Die Wahl ueberlebt
@@ -4305,7 +4305,7 @@ function renderMedien() {
   $("#blatt-medien").innerHTML = b.join("");
   $("#med-wkat").addEventListener("change", (ev) => {
     medWuerfelKat = ev.target.value;
-    medWuerfelFilter = { status: "offen", genre: "", plat: "", note: "" };
+    medWuerfelFilter = { status: "offen", genre: [], plat: "", note: "" };
     medWurfWeg();
     renderMedien();
   });
@@ -4385,16 +4385,23 @@ function medWuerfelFilterHtml(backlog, fertigListen) {
   const felder = [
     sel("status", "", [["offen", "Offen"], ["durch", "Durch"], ["beides", "Beides"]]),
     sel("note", "Note", t.some((x) => medQuellnote(x) !== null) ? [["6", "Ab 6"], ["7", "Ab 7"], ["8", "Ab 8"]] : []),
-    sel("genre", "Genre", MED_GENREGRUPPEN.map((g) => g[0]).filter((n) => gibt.has(n)).map((n) => [n, n])),
     sel("plat", "Plattform", plaetze.map((n) => [n, n])),
   ];
-  return "<div class=\"medwfilter\">" + felder.join("") + "</div>";
+  // Genres sind Chips, mehrere gehen zugleich.
+  const genres = MED_GENREGRUPPEN.map((g) => g[0]).filter((n) => gibt.has(n) || f.genre.includes(n));
+  return "<div class=\"medwfilter\">" + felder.join("") + "</div>" + (genres.length
+    ? "<div class=\"chips\" style=\"margin-bottom:10px\">" + genres.map((n) => {
+      const an = f.genre.includes(n);
+      return "<button class=\"chip" + (an ? " an" : "") + "\" aria-pressed=\"" + an +
+        "\" data-aktion=\"medien-wgenre\" data-genre=\"" + esc(n) + "\">" + esc(n) + "</button>";
+    }).join("") + "</div>" : "");
 }
 function medWuerfelTopf(backlog, fertigListen) {
   const f = medWuerfelFilter;
   return medWuerfelAuswahl(backlog, fertigListen).filter((x) => {
     if (f.note && !(medQuellnote(x) >= parseFloat(f.note))) return false;
-    if (f.genre && !medGenres(x).includes(f.genre)) return false;
+    // Bei mehreren Genres reicht eins davon.
+    if (f.genre.length && !medGenres(x).some((g) => f.genre.includes(g))) return false;
     if (f.plat && !medPlaetze(x).includes(f.plat)) return false;
     return true;
   });
@@ -5417,6 +5424,12 @@ const AKTIONEN = {
       }, r.stufe.rang === 4 ? 2400 : 1300) });
     coverNachladen();
   },
+  "medien-wgenre": (el) => {
+    const g = medWuerfelFilter.genre, n = el.dataset.genre;
+    medWuerfelFilter.genre = g.includes(n) ? g.filter((x) => x !== n) : g.concat(n);
+    medWurfWeg();
+    renderMedien();
+  },
   "medien-wuerfelton": () => {
     medTon = !medTon;
     try { localStorage.setItem("wuerfelton", medTon ? "an" : "aus"); } catch (e) { /* egal */ }
@@ -5489,7 +5502,7 @@ const AKTIONEN = {
   "medien-kat": (el) => {
     medKat = el.dataset.kat;
     medWuerfelKat = medKat;   // der Wuerfel folgt dem Untertab
-    medWuerfelFilter = { status: "offen", genre: "", plat: "", note: "" };
+    medWuerfelFilter = { status: "offen", genre: [], plat: "", note: "" };
     medWurfWeg();
     try { localStorage.setItem("medkat", medKat); } catch (e) { /* egal */ }
     renderMedien();
