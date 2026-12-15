@@ -294,7 +294,6 @@ color:var(--wr-text);font-size:12.5px;line-height:1.3;border-radius:5px 5px 0 0}
 flex:none;border:0;border-radius:0;object-fit:cover;pointer-events:none}
 .wrkachel .wrtext{padding:6px;overflow-wrap:anywhere}
 .wrkachel.sieg{z-index:2;animation:wrsieg .7s ease-out forwards;box-shadow:0 0 0 3px var(--kf)}
-.wrkachel.halt{animation:wrwackel .5s ease-in-out}
 .wrolle.fertig .wrkachel:not(.sieg){opacity:.28;transition:opacity .4s}
 .wrolle.fertig .wrzeiger{opacity:0;transition:opacity .3s}
 .wrolle.beben{animation:wrbeben .5s linear}
@@ -302,7 +301,6 @@ flex:none;border:0;border-radius:0;object-fit:cover;pointer-events:none}
 animation:wrregen var(--d) linear var(--v) forwards}
 @keyframes wrsieg{0%{transform:scale(1)}35%{transform:scale(1.14) rotate(-3deg)}
 65%{transform:scale(1.02) rotate(2deg)}100%{transform:scale(1.07)}}
-@keyframes wrwackel{0%,100%{transform:rotate(0)}25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
 @keyframes wrbeben{0%,100%{transform:translate(0)}20%{transform:translate(-5px,2px)}
 40%{transform:translate(5px,-2px)}60%{transform:translate(-4px,-1px)}80%{transform:translate(3px,1px)}}
 @keyframes wrregen{to{transform:translateY(230px) rotate(var(--r))}}
@@ -3041,7 +3039,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 34;
+const VERSION = 35;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -4052,7 +4050,6 @@ function wuerfelTon(freq, dauer, art, laut, ab) {
     const t = wuerfelAudio.currentTime + (ab || 0);
     const o = wuerfelAudio.createOscillator(), g = wuerfelAudio.createGain();
     o.type = art; o.frequency.setValueAtTime(freq, t);
-    if (art === "sawtooth") o.frequency.linearRampToValueAtTime(freq * 0.82, t + dauer);
     g.gain.setValueAtTime(laut, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dauer);
     o.connect(g); g.connect(wuerfelAudio.destination);
@@ -4086,11 +4083,8 @@ function wuerfelRolle(o) {
   }
   const pos = (i) => o.el.clientWidth / 2 - i * BREITE - 50;
   const setze = (x) => { band.style.transform = "translateX(" + x + "px)"; };
-  // Jeder dritte Wurf bleibt erst auf dem Titel davor stehen.
-  const nah = band.children[ZIEL - 1].title;
-  const falsch = nah !== o.sieger.titel && Math.random() < 0.34;
   const start = pos(3), ende = pos(ZIEL);
-  const halt = falsch ? pos(ZIEL - 1) - 30 + Math.random() * 20 : ende + 30 - Math.random() * 60;
+  const halt = ende + 30 - Math.random() * 60;
   let aus = false, rahmen = 0, uhr = 0, letzte = -1;
   const ticken = (x) => {
     const i = Math.round((pos(0) - x) / BREITE);
@@ -4130,8 +4124,7 @@ function wuerfelRolle(o) {
         o.el.appendChild(r);
       }
     }
-    o.fertig({ stufe, spruch: wuerfelSpruch(o.versuch, stufe.rang) +
-      (falsch ? " Knapp vorbei an: " + nah + "." : "") });
+    o.fertig({ stufe, spruch: wuerfelSpruch(o.versuch, stufe.rang) });
   };
   // Antippen ueberspringt, wer keine Bewegung will, sieht nur das Ergebnis.
   o.el.onclick = schluss;
@@ -4139,10 +4132,7 @@ function wuerfelRolle(o) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) schluss();
   else fahre(start, start + 46, 260, (p) => Math.sin(p * Math.PI / 2), () =>
     fahre(start + 46, halt, 5000, (p) => 1 - Math.pow(1 - p, 4), () => {
-      if (!falsch) { uhr = setTimeout(schluss, 250); return; }
-      band.children[ZIEL - 1].classList.add("halt");
-      if (o.ton) [311, 294, 277, 233].forEach((f, i) => wuerfelTon(f, i === 3 ? 0.6 : 0.22, "sawtooth", 0.05, i * 0.24));
-      uhr = setTimeout(() => fahre(halt, ende, 420, (p) => 1 - Math.pow(1 - p, 3), schluss), 1350);
+      uhr = setTimeout(schluss, 250);
     }));
   return { weg: () => { aus = true; clearTimeout(uhr); cancelAnimationFrame(rahmen); o.el.hidden = true; o.el.replaceChildren(); } };
 }
