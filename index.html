@@ -278,6 +278,10 @@ label.feld { display: block; font-size: 12.5px; color: var(--leise); margin-bott
 .durchzeile .kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .durchzeile .medrechts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .durchdatum { font-size: 11px; color: var(--leise); white-space: nowrap; }
+/* Loeschen-X oben rechts, mit genug Flaeche fuer den Daumen */
+.medweg { flex: 0 0 auto; align-self: flex-start; color: var(--leise); font-size: 18px; line-height: 1;
+  padding: 6px 8px; margin: -4px -4px 0 0; opacity: .7; font-weight: 400; cursor: pointer; }
+.medkopfzeile { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .medzeile { display: flex; gap: 10px; align-items: flex-start; }
 .medmitte { flex: 1; min-width: 0; }
 .medcover { flex: 0 0 44px; width: 44px; height: 64px; border-radius: 6px; overflow: hidden;
@@ -2439,6 +2443,58 @@ function medienNotizErgaenzen(alt, zeilenNeu) {
   return joinZeilen(zeilen);
 }
 
+// Gedanken zu laufenden Titeln, wie gedanken_teilen, gedanken_setzen und
+// gedanken_aufloesen am PC. Sie stehen in der Notiz zwischen zwei Kommentaren.
+const GED_AUF = "<!-- gedanken -->";
+const GED_ZU = "<!-- /gedanken -->";
+
+function gedankenTeilen(text) {
+  text = nl(text);
+  const auf = text.indexOf(GED_AUF);
+  const zu = auf >= 0 ? text.indexOf(GED_ZU, auf) : -1;
+  if (auf < 0 || zu < 0) return { gedanken: "", rest: text.trim() };
+  const teile = [text.slice(0, auf).trim(), text.slice(zu + GED_ZU.length).trim()];
+  return { gedanken: text.slice(auf + GED_AUF.length, zu).trim(),
+    rest: teile.filter(Boolean).join("\n\n") };
+}
+// Wie _notiz_schreiben: leer bleibt leer, sonst genau ein Umbruch am Ende.
+function notizText(text) { return text.trim() ? rstripNl(text) + "\n" : ""; }
+
+function gedankenSetzen(text, gedanken) {
+  let neu = nl(gedanken).split("<!--").join("").split("-->").join("").trim();
+  if (neu) neu = GED_AUF + "\n" + neu + "\n" + GED_ZU;
+  return notizText([gedankenTeilen(text).rest, neu].filter(Boolean).join("\n\n"));
+}
+function gedankenAufloesen(text) {
+  return zeilenAus(text).filter((z) => z.trim() !== GED_AUF && z.trim() !== GED_ZU)
+    .join("\n").trim();
+}
+
+// Nimmt einen Eintrag raus, wie medien_loeschen am PC. durch sucht in der
+// Geschaut-Datei die letzte Zeile mit Titel und Fertig-Datum.
+function medienLoeschen(text, titel, durch, fertig) {
+  const zeilen = zeilenAus(text);
+  let treffer = null;
+  if (!durch) {
+    treffer = medienIndex(zeilen, titel);
+  } else {
+    const ziel = String(titel).trim().toLowerCase();
+    let komm = false;
+    zeilen.forEach((z, i) => {
+      const s = z.trim();
+      if (komm || s.startsWith("<!--")) { komm = !s.includes("-->"); return; }
+      if (!s || s.startsWith("#") || s.startsWith("---") || s.startsWith(">")) return;
+      const m = s.match(/^\[\[(.+?)\]\]\s*(.*)$/);
+      const f = medienFertigTeile(m ? m[2] : s);
+      const t = m ? m[1] : f.note;
+      if (t.trim().toLowerCase() === ziel && f.fertig === (fertig || "")) treffer = i;
+    });
+  }
+  if (treffer === null) throw new Error("Eintrag nicht gefunden: " + titel);
+  zeilen.splice(treffer, 1);
+  return joinZeilen(zeilen);
+}
+
 
 // ------------------------------------------------------------- Rezepte
 // Woertlich portiert aus aktionen.py, Abschnitt Rezepte. Rezepte sind
@@ -2888,6 +2944,7 @@ if (typeof module !== "undefined") {
     medienTeile, medienIndex, parseMedienAlle, parseGeschautAlle,
     medienHinzufuegen, medienAufstarten, medienFortschritt, medienBearbeiten,
     medienNote, medienFertig, medienFertigTeile, medienNotizErgaenzen,
+    gedankenTeilen, gedankenSetzen, gedankenAufloesen, notizText, medienLoeschen,
     spielFortschrittTeile, spielFortschrittBauen,
     KATEGORIEN, KAT_KEYS, KAT_LABEL, KAT_ALIAS, KOCH_PREFIX,
     QUEUE_GRUNDGERUEST, katKey, katKeys, dienstName, listenzeile,
@@ -2955,7 +3012,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 31;
+const VERSION = 32;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -3930,6 +3987,12 @@ function medienInfoHtml(kat, titel) {
     (/^https?:\/\//.test(m.url) ? "<div class=\"medinfo\"><a href=\"" + esc(m.url) + "\" target=\"_blank\" rel=\"noopener\">Mehr Infos</a></div>" : "");
 }
 
+function medienWegHtml(kat, titel, wo, fertig) {
+  return "<span class=\"medweg\" role=\"button\" aria-label=\"Eintrag löschen\" data-aktion=\"medien-weg-frage\"" +
+    " data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\" data-wo=\"" + wo +
+    "\" data-fertig=\"" + esc(fertig || "") + "\">×</span>";
+}
+
 function medienNotizDetails(kat, titel) {
   const idx = "data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\"";
   return "<details class=\"mednotiz\"><summary data-aktion=\"medien-notiz\" " + idx + ">" +
@@ -3998,7 +4061,8 @@ function renderMedien() {
   b.push("</div>");
   for (const d of dabei) {
     const idx = "data-kat=\"" + esc(d.kat) + "\" data-titel=\"" + esc(d.titel) + "\"";
-    b.push("<div class=\"karte medkat med-" + esc(d.kat) + "\" data-medsek=\"dabei\" data-medtitel=\"" + esc(d.titel) + "\"><h3>" + esc(d.titel) + " <span class=\"zusatz\">" + esc(d.typ) + "</span></h3>");
+    b.push("<div class=\"karte medkat med-" + esc(d.kat) + "\" data-medsek=\"dabei\" data-medtitel=\"" + esc(d.titel) + "\"><div class=\"medkopfzeile\"><h3>" + esc(d.titel) + " <span class=\"zusatz\">" + esc(d.typ) + "</span></h3>" +
+      medienWegHtml(d.kat, d.titel, "liste") + "</div>");
     b.push("<div class=\"medzeile\" style=\"margin-bottom:8px\">" + medienCoverHtml(d.kat, d.titel, "gross") +
       "<div class=\"medmitte\">" + medienInfoHtml(d.kat, d.titel) +
       (d.zusatz ? "<div class=\"hilfetext\">" + esc(d.zusatz) + "</div>" : "") + "</div></div>");
@@ -4012,7 +4076,9 @@ function renderMedien() {
     b.push("<div class=\"zeile2\" style=\"margin-top:8px\">" +
       "<button class=\"knopf zweit\" data-aktion=\"medien-merken\" " + idx + ">Merken</button>" +
       "<button class=\"knopf\" data-aktion=\"medien-fertig-frage\" " + idx + ">Fertig</button></div>");
-    b.push("<button class=\"chip\" data-aktion=\"medien-bearbeiten-menue\" " + idx +
+    b.push("<button class=\"chip\" data-aktion=\"medien-gedanken-sheet\" " + idx +
+      " style=\"margin-top:8px;margin-right:6px\">Gedanken</button>" +
+      "<button class=\"chip\" data-aktion=\"medien-bearbeiten-menue\" " + idx +
       " data-zusatz=\"" + esc(d.zusatz) + "\" style=\"margin-top:8px\">Bearbeiten</button>" +
       "<button class=\"chip\" data-aktion=\"medien-zurueck\" " + idx +
       " style=\"margin-top:8px;margin-left:6px\">Zurück zu offen</button>");
@@ -4040,7 +4106,8 @@ function renderMedien() {
     b.push("<button class=\"medtitel medzeile\" data-medsek=\"offen\" data-medtitel=\"" + esc(x.titel) + "\" data-aktion=\"medien-titel-menue\" data-kat=\"" + esc(x.kat) + "\" data-titel=\"" + esc(x.titel) + "\" data-zusatz=\"" + esc(x.zusatz) + "\" data-plattform=\"" + esc(x.plattform) + "\">" +
       medienCoverHtml(x.kat, x.titel, "klein") + "<span class=\"medmitte\">" + esc(x.titel) +
       (zi ? "<span class=\"zu\">" + esc(zi) + "</span>" : "") +
-      (zu ? "<span class=\"zu\">" + esc(zu) + "</span>" : "") + "</span></button>");
+      (zu ? "<span class=\"zu\">" + esc(zu) + "</span>" : "") + "</span>" +
+      medienWegHtml(x.kat, x.titel, "liste") + "</button>");
   }
   b.push("</div></div>");
 
@@ -4062,7 +4129,8 @@ function renderMedien() {
         "<div class=\"medmitte\"><div class=\"kopf\"><span>" + esc(x.titel) + "</span><span class=\"medrechts\">" +
         (x.note ? "<span class=\"medpill\">" + esc(x.note) + "</span>" : "") + "</span></div>" +
         (x.fertig ? "<div class=\"medfertig\">" + esc(fertig.partizip) + " am " + esc(isoDe(x.fertig)) + "</div>" : "") +
-        medienInfoHtml(fertig.key, x.titel) + "</div></div>" +
+        medienInfoHtml(fertig.key, x.titel) + "</div>" +
+        medienWegHtml(fertig.key, x.titel, "durch", x.fertig) + "</div>" +
         medienNotizDetails(fertig.key, x.titel) + "</div>");
     }
     if (alle.length > 12) {
@@ -4281,13 +4349,27 @@ function medFiltern() {
   if (jahrKarte) jahrKarte.classList.toggle("medfiltweg", !!q);
 }
 
-function medienFertigSheet(kat, titel) {
+// Notiz erst laden, dann das Sheet zeigen: Gedanken liegen in der Notiz des
+// Titels, und die laedt das Handy sonst nur auf Antippen.
+async function medienGedankenLaden(kat, titel) {
+  const fund = await medienNotizFinden(kat, titel);
+  return gedankenTeilen(fund.eintrag.text || "").gedanken;
+}
+function medienGedankenSheet(kat, titel, gedanken) {
+  sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(titel) + "</h2>" +
+    "<label class=\"feld\">Gedanken, stehen später im Review</label>" +
+    "<textarea id=\"med-gedanken\" style=\"min-height:160px\">" + esc(gedanken) + "</textarea>" +
+    "<button class=\"knopf\" data-aktion=\"medien-gedanken\" data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\">Speichern</button>" +
+    "<button class=\"aktion\" data-aktion=\"sheet-zu\">Abbrechen</button>");
+}
+
+function medienFertigSheet(kat, titel, gedanken) {
   const k = medienKat(kat);
   sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(titel) + " <span class=\"zusatz\">" + esc(k[5]) + "</span></h2>" +
     "<label class=\"feld\">Bewertung 0 bis 10, optional</label>" +
     "<input type=\"number\" id=\"med-bew\" min=\"0\" max=\"10\" step=\"0.5\" inputmode=\"decimal\">" +
     "<label class=\"feld\">Text dazu, optional, landet in der Notiz</label>" +
-    "<textarea id=\"med-text\"></textarea>" +
+    "<textarea id=\"med-text\">" + esc(gedanken || "") + "</textarea>" +
     "<button class=\"knopf\" data-aktion=\"medien-fertig\" data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\" style=\"margin-top:8px\">Als " + esc(k[5]) + " speichern</button>");
 }
 
@@ -5040,7 +5122,7 @@ const AKTIONEN = {
     box.textContent = "Lade...";
     try {
       const fund = await medienNotizFinden(el.dataset.kat, el.dataset.titel);
-      box.textContent = fund.eintrag.text.trim() || "Noch keine Notiz.";
+      box.textContent = gedankenAufloesen(fund.eintrag.text) || "Noch keine Notiz.";
       box.dataset.geladen = "1";
     } catch (e) { box.textContent = "Laden fehlgeschlagen: " + e.message; }
   },
@@ -5055,7 +5137,48 @@ const AKTIONEN = {
       (texte) => ({ [wl]: medienFortschritt(texte[wl], titel, wert).text }),
       "Mobil: " + titel + " Fortschritt"), "Gemerkt");
   },
-  "medien-fertig-frage": (el) => medienFertigSheet(el.dataset.kat, el.dataset.titel),
+  "medien-fertig-frage": async (el) => {
+    const { kat, titel } = el.dataset;
+    try { medienFertigSheet(kat, titel, await medienGedankenLaden(kat, titel)); }
+    catch (e) { toast("Laden fehlgeschlagen: " + e.message, true); }
+  },
+  "medien-gedanken-sheet": async (el) => {
+    const { kat, titel } = el.dataset;
+    try { medienGedankenSheet(kat, titel, await medienGedankenLaden(kat, titel)); }
+    catch (e) { toast("Laden fehlgeschlagen: " + e.message, true); }
+  },
+  "medien-gedanken": async (el) => {
+    const { kat, titel } = el.dataset;
+    const wert = $("#med-gedanken").value;
+    // Das Sheet geht erst nach dem Speichern zu, sonst waere der Text bei
+    // einem Funkloch weg.
+    el.disabled = true;
+    await mitToast(async () => {
+      const fund = await medienNotizFinden(kat, titel);
+      await transaktion([fund.pfad],
+        (texte) => ({ [fund.pfad]: gedankenSetzen(texte[fund.pfad], wert) }),
+        "Mobil: Gedanken zu " + titel);
+      sheetZu();
+    }, "Gespeichert");
+    el.disabled = false;
+  },
+  "medien-weg-frage": (el) => {
+    const d = el.dataset;
+    sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(d.titel) + " löschen?</h2>" +
+      "<div class=\"hilfetext\">Der Eintrag verschwindet aus der Liste. Die Notiz dazu bleibt im Vault.</div>" +
+      "<button class=\"knopf\" data-aktion=\"medien-weg\" data-kat=\"" + esc(d.kat) + "\" data-titel=\"" + esc(d.titel) +
+      "\" data-wo=\"" + esc(d.wo) + "\" data-fertig=\"" + esc(d.fertig) + "\" style=\"margin-top:10px\">Löschen</button>" +
+      "<button class=\"aktion\" data-aktion=\"sheet-zu\">Abbrechen</button>");
+  },
+  "medien-weg": async (el) => {
+    const { kat, titel, wo, fertig } = el.dataset;
+    sheetZu();
+    const k = medienKat(kat);
+    const pfad = "Medien/" + (wo === "durch" ? k[3] : k[2]);
+    await mitToast(() => transaktion([pfad],
+      (texte) => ({ [pfad]: medienLoeschen(texte[pfad], titel, wo === "durch", fertig) }),
+      "Mobil: " + titel + " gelöscht"), "Gelöscht");
+  },
   "medien-fertig": async (el) => {
     const { kat, titel } = el.dataset;
     const bew = $("#med-bew").value.trim();
@@ -5071,7 +5194,10 @@ const AKTIONEN = {
         const neu = [];
         if (r.zusatz) neu.push(r.zusatz);
         if (r.note || textOpt) neu.push((r.note.trim() + " " + textOpt).trim());
-        const n = medienNotizErgaenzen(texte[fund.pfad], neu);
+        // Die Gedanken standen vorausgefuellt im Review, der Block geht raus.
+        let alt = texte[fund.pfad];
+        if (nl(alt).includes(GED_AUF)) alt = out[fund.pfad] = notizText(gedankenTeilen(alt).rest);
+        const n = medienNotizErgaenzen(alt, neu);
         if (n !== null) out[fund.pfad] = n;
         return out;
       }, "Mobil: " + titel + " " + k[5]);
