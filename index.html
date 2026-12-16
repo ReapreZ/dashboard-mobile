@@ -453,6 +453,17 @@ nav.tabs button.aktiv { color: var(--akzent); }
 .karte h3.medklappkopf.zu { margin-bottom: -8px; }
 .hilfetext code { background: var(--karte2); padding: 1px 5px; border-radius: 5px; }
 
+/* Ein Satz und Stimmung, oben in Heute */
+.tbkopf { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 11px; }
+.karte .tbkopf h3 { margin: 0; }
+.tbfakten { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13.5px; color: var(--leise); margin-bottom: 11px; }
+.tbfakten b { color: var(--text); font-weight: 600; }
+.tbschon { max-height: 30vh; overflow-y: auto; margin-bottom: 11px; }
+.tbschon p { margin: 0 0 8px; padding-left: 10px; border-left: 3px solid var(--akzent); font-size: 15px; overflow-wrap: anywhere; }
+#tbsatz { min-height: 68px; }
+.tbstimmung { display: flex; align-items: center; gap: 7px; margin-top: 11px; font-size: 13px; color: var(--leise); }
+.tbstimmung .chip { flex: 1; padding: 10px 0; text-align: center; }
+.tbmehr { display: block; width: 100%; margin-top: 8px; padding: 10px; background: none; border: 0; color: var(--akzent); font-size: 14.5px; }
 .tbedit { min-height: 46vh; font-size: 15px; line-height: 1.5; }
 
 </style>
@@ -1862,6 +1873,95 @@ function tagebuchAnlegen(altText, text, tag, vorhanden, worte) {
   return { content: teile.join("\n"), angelegt, neuDatei: true };
 }
 
+// ---- Ein Satz, Stimmung und Tagesdaten. Wie tagebuch_satz_text,
+// tagebuch_kurz und tagesfakten in aktionen.py, dort steht das Format.
+
+const TB_KOPF = "[[Tagebuch]]";
+const TB_SATZ_MAX = 2000;
+const TB_NACHT_BIS = 5;      // bis 5 Uhr gehoert die Nacht noch zum Vortag
+const STIMMUNG_RE = /^Stimmung:\s*([1-5])\s*\/\s*5$/;
+
+function tagebuchTag(stunde) {
+  if (stunde === undefined) stunde = new Date().getHours();
+  return stunde < TB_NACHT_BIS ? addDays(heute(), -1) : heute();
+}
+
+function tbTeile(text) {
+  const zeilen = zeilenAus(text || "");
+  let grenze = zeilen.findIndex((z) => z.trim().startsWith("####"));
+  if (grenze < 0) grenze = zeilen.length;
+  let davor = [], eigen = [], stimmung = 0;
+  for (const z of zeilen.slice(0, grenze)) {
+    const m = z.trim().match(STIMMUNG_RE);
+    if (m) stimmung = parseInt(m[1], 10);
+    else if (z.trim() === TB_KOPF && !davor.length && !eigen.join("").trim()) { davor = [z]; eigen = []; }
+    else eigen.push(z);
+  }
+  while (eigen.length && !eigen[0].trim()) eigen.shift();
+  while (eigen.length && !eigen[eigen.length - 1].trim()) eigen.pop();
+  return { davor, stimmung, eigen, rest: zeilen.slice(grenze) };
+}
+
+function tagebuchSatzSauber(satz) {
+  satz = String(satz || "").replace(/\s+/g, " ").trim().replace(/^#{2,}\s*/, "");
+  if (Array.from(satz).length > TB_SATZ_MAX) throw new Error("Satz zu lang");
+  return satz;
+}
+
+// stimmung null laesst sie, wie sie ist, 0 nimmt sie raus, 1 bis 5 setzt sie.
+function tagebuchSatzText(alt, satz, stimmung, tag) {
+  if (![null, 0, 1, 2, 3, 4, 5].includes(stimmung)) throw new Error("Stimmung geht von 1 bis 5");
+  if (!satz && stimmung === null) throw new Error("Leerer Eintrag");
+  if (!(alt || "").trim()) alt = tagebuchVorlage(tag);
+  const t = tbTeile(alt);
+  if (stimmung === null) stimmung = t.stimmung;
+  const bloecke = [t.davor, stimmung ? ["Stimmung: " + stimmung + "/5"] : [],
+    t.eigen, satz ? [satz] : [], t.rest];
+  return rstripNl(bloecke.filter((b) => b.length).map((b) => b.join("\n")).join("\n\n")) + "\n";
+}
+
+function tagebuchKurz(text) {
+  const t = tbTeile(text);
+  return { stimmung: t.stimmung, saetze: t.eigen.filter((z) => z.trim())
+    .map((z) => z.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").trim()) };
+}
+
+// Was das Dashboard ueber den Tag schon weiss, als [[art, text]]. Commits
+// fehlen am Handy, der Token darf nur in den Vault.
+function tagesfakten(tag, schichten, training, geschaut, erledigt) {
+  const raus = [];
+  const anzahl = (n, ez, mz) => n + " " + (n === 1 ? ez : mz);
+  const cfgS = parseSchichten(schichten);
+  if (cfgS) {
+    const s = schichtAm(tag, cfgS);
+    raus.push(["Schicht", s ? s.name + ", " + s.von + " bis " + s.bis : "frei"]);
+  }
+  const einheiten = new Map();
+  for (const x of parseTraining(training).log) {
+    if (!gleich(x.datum, tag)) continue;
+    if (!einheiten.has(x.tag)) einheiten.set(x.tag, []);
+    einheiten.get(x.tag).push(x.saetze.length);
+  }
+  for (const [name, saetze] of einheiten) {
+    raus.push(["Training", name + ", " + anzahl(saetze.length, "Übung", "Übungen") + ", " +
+      anzahl(saetze.reduce((a, b) => a + b, 0), "Satz", "Sätze")]);
+  }
+  const titel = new Map();
+  for (const liste of parseGeschautAlle(geschaut)) {
+    for (const x of liste.eintraege) {
+      if (x.fertig !== iso(tag)) continue;
+      if (!titel.has(liste.partizip)) titel.set(liste.partizip, []);
+      titel.get(liste.partizip).push(x.titel);
+    }
+  }
+  for (const [partizip, namen] of titel) {
+    raus.push([partizip[0].toUpperCase() + partizip.slice(1), namen.join(", ")]);
+  }
+  const n = parseErledigt(erledigt).filter((x) => gleich(x.datum, tag)).length;
+  if (n) raus.push(["Todos", n + " erledigt"]);
+  return raus;
+}
+
 // ----------------------------------------------------------- Training
 
 const TRAINING_LOG_RE = /^\s*(\d{4}-\d{2}-\d{2})\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*$/;
@@ -2958,7 +3058,8 @@ if (typeof module !== "undefined") {
     SOZIAL_WERKZEUGE, parseSozial, sozialLog, sozialStufeSetzen,
     sozialReflexionSpeichern, sozialWoche, sozialBilanz, sozialWerkzeug,
     sozialBereitFuerMehr, stufenKuerzel, letzteZiele, refsAufloesen,
-    tagebuchVorlage, tagebuchSpeichern,
+    tagebuchVorlage, tagebuchSpeichern, tagebuchTag, tagebuchSatzSauber,
+    tagebuchSatzText, tagebuchKurz, tagesfakten,
     parseSchlagworte, autoRefs, tagebuchAnlegen, titleCase, capitalize,
     TRAINING_LOG_RE, trainingZeilen, parseTraining, trainingSaetzeParsen,
     trainingSatzText, trainingGewichtText, trainingLogzeile,
@@ -3039,7 +3140,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 37;
+const VERSION = 38;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -3217,7 +3318,8 @@ async function aktualisieren(leise) {
     const feste = ["Dashboard/Kalender.md", "Dashboard/Habits.md",
       "Dashboard/Schichten.md", "Dashboard/Gesundheit.md",
       "Dashboard/Sozial.md", "Dashboard/Training.md",
-      "Dashboard/Schlagworte.md", "Dashboard/Medien-Meta.md", REZEPT_QUEUE_PFAD];
+      "Dashboard/Schlagworte.md", "Dashboard/Medien-Meta.md",
+      "Dashboard/Erledigt.md", REZEPT_QUEUE_PFAD];
     for (const k of MEDIEN_KAT) feste.push("Medien/" + k[2], "Medien/" + k[3]);
     await Promise.all(
       namen.map((n) => ladeDatei("Dashboard/" + n)).concat(feste.map(ladeDatei)));
@@ -3321,8 +3423,92 @@ function todoZeileHtml(t, mitFaellig) {
     "<div class=\"meta\">" + meta + "</div></div></div>";
 }
 
+let tbSatz = "";         // angefangener Satz, ueberlebt jedes Neuzeichnen
+let tbSatzTag = null;    // von Hand gewaehlter Tag, null heisst automatisch
+
+// Gewaehlter Tag. Nach Mitternacht passt eine alte Wahl nicht mehr.
+function tbSatzTagAktuell() {
+  const h = heute();
+  if (tbSatzTag && !gleich(tbSatzTag, h) && !gleich(tbSatzTag, addDays(h, -1))) tbSatzTag = null;
+  return tbSatzTag || tagebuchTag();
+}
+
+function tbSatzHtml() {
+  const tag = tbSatzTagAktuell(), h = heute();
+  const k = tagebuchKurz(text("Tagebuch/" + punktDatum(tag) + ".md"));
+  const b = ["<div class=\"karte\"><div class=\"tbkopf\"><h3>Wie war dein Tag?</h3><div class=\"chips\">"];
+  for (const [d, label] of [[h, "Heute"], [addDays(h, -1), "Gestern"]]) {
+    const an = gleich(d, tag);
+    b.push("<button class=\"chip" + (an ? " an" : "") + "\" aria-pressed=\"" + an + "\" data-aktion=\"tbsatz-tag\" data-datum=\"" + iso(d) + "\">" + label + "</button>");
+  }
+  b.push("</div></div><div class=\"tbfakten\">");
+  for (const [art, was] of tagesfakten(tag, text("Dashboard/Schichten.md"), text("Dashboard/Training.md"),
+    medienGlTexte(), text("Dashboard/Erledigt.md"))) {
+    if (art === "Schicht" && gleich(tag, h)) continue;   // steht direkt darunter
+    b.push("<span><b>" + esc(art) + "</b> " + esc(was) + "</span>");
+  }
+  b.push("</div>");
+  if (k.saetze.length) b.push("<div class=\"tbschon\">" + k.saetze.map((s) => "<p>" + esc(s) + "</p>").join("") + "</div>");
+  b.push("<textarea id=\"tbsatz\" rows=\"2\" maxlength=\"" + TB_SATZ_MAX + "\" aria-label=\"Satz fürs Tagebuch\" placeholder=\"" +
+    (k.saetze.length ? "Noch was dazu?" : "Ein Satz reicht, gern diktieren...") + "\">" + esc(tbSatz) + "</textarea>" +
+    "<button class=\"knopf\" data-aktion=\"tbsatz-speichern\">Speichern</button>" +
+    "<div class=\"tbstimmung\"><span>mies</span>");
+  for (let n = 1; n <= 5; n++) {
+    const an = n === k.stimmung;
+    b.push("<button class=\"chip" + (an ? " an" : "") + "\" aria-pressed=\"" + an + "\" aria-label=\"Stimmung " + n + " von 5\" data-aktion=\"tbsatz-stimmung\" data-wert=\"" + (an ? 0 : n) + "\">" + n + "</button>");
+  }
+  b.push("<span>super</span></div><button class=\"tbmehr\" data-aktion=\"tbsatz-mehr\">Mehr schreiben</button></div>");
+  return b.join("");
+}
+
+let tbSatzLaeuft = false;   // ein zweiter Tipp darf den Satz nicht doppeln
+
+async function tbSatzSpeichern(roh, stimmung) {
+  if (tbSatzLaeuft) return;
+  const tag = tbSatzTagAktuell();
+  const name = punktDatum(tag) + ".md", pfad = "Tagebuch/" + name;
+  if (tbDirty && gleich(tbTag, tag)) {
+    toast("Unter Mehr schreiben steht noch ungespeicherter Text, erst dort speichern", true);
+    return;
+  }
+  tbSatzLaeuft = true;
+  await mitToast(async () => {
+    const satz = tagebuchSatzSauber(roh);
+    // Die Notiznamen kosten eine Anfrage, nur der Text braucht sie.
+    const vorhanden = satz ? await alleNotizNamen() : new Map();
+    const worte = parseSchlagworte(text("Dashboard/Schlagworte.md"));
+    let stubs = [], geschrieben = null;
+    await transaktion([pfad, "Dashboard/Habits.md"], (texte) => {
+      // Klemmt es erst bei den Habits, rechnet die Transaktion neu. Der Satz
+      // steht dann schon drin und darf nicht ein zweites Mal dazu.
+      const schonDrin = geschrieben !== null && nl(texte[pfad]) === geschrieben;
+      const kopie = new Map(vorhanden);
+      const r1 = refsAufloesen(satz, kopie), r2 = autoRefs(r1.text, worte, kopie);
+      stubs = r1.angelegt.concat(r2.angelegt);
+      if (!schonDrin) geschrieben = tagebuchSatzText(texte[pfad], r2.text, stimmung, tag);
+      const out = { [pfad]: geschrieben };
+      if (satz || stimmung) {
+        out["Dashboard/Habits.md"] = habitSetzen(texte["Dashboard/Habits.md"], "tagebuch", true, iso(tag)).text;
+      }
+      return out;
+    }, "Mobil: Tagebuch " + iso(tag));
+    for (const n of stubs) {
+      try { await putDatei(n + ".md", "", "Mobil: Notiz " + n + " angelegt"); }
+      catch (e) { /* Stub gibt es wohl schon, egal */ }
+    }
+    if (!tagebuchNamen.includes(name)) { tagebuchNamen.push(name); tagebuchNamen.sort(); }
+    cacheSpeichern();
+    if (satz) {
+      // Feld leeren, bevor renderAlles den alten Text wieder einsetzt
+      tbSatz = "";
+      if (document.activeElement) document.activeElement.blur();
+    }
+  }, roh ? "Im Tagebuch gespeichert" : "");
+  tbSatzLaeuft = false;
+}
+
 function renderHeute() {
-  const b = [];
+  const b = [tbSatzHtml()];
   const h = heute();
   const cfgS = parseSchichten(text("Dashboard/Schichten.md"));
   const heuteS = schichtAm(h, cfgS);
@@ -3443,7 +3629,13 @@ function renderHeute() {
   }
   b.push("</div>");
 
+  // Ein Refresh im Hintergrund darf den angefangenen Satz nicht kosten.
+  const feld = $("#tbsatz");
+  const tippt = feld && document.activeElement === feld ? feld.selectionStart : null;
   $("#blatt-heute").innerHTML = b.join("");
+  const neu = $("#tbsatz");
+  neu.addEventListener("input", () => { tbSatz = neu.value; });
+  if (tippt !== null) { neu.focus(); neu.setSelectionRange(tippt, tippt); }
 }
 
 // ----------------------------------------------------------- Kalender
@@ -5217,6 +5409,18 @@ const AKTIONEN = {
       "Mobil: Termin verschoben"), "Termin verschoben auf " + VERSCHIEBEN[wann][0]);
   },
 
+  "tbsatz-tag": (el) => { tbSatzTag = parseDate(el.dataset.datum); renderHeute(); },
+  "tbsatz-stimmung": (el) => tbSatzSpeichern("", parseInt(el.dataset.wert, 10)),
+  "tbsatz-speichern": () => {
+    if (!tbSatz.trim()) { toast("Schreib erst einen Satz", true); return; }
+    return tbSatzSpeichern(tbSatz, null);
+  },
+  "tbsatz-mehr": () => {
+    if (!tbDirty) { tbTag = tbSatzTagAktuell(); renderTagebuch(); }
+    AKTIONEN.tab({ dataset: { tab: "kalender" } });
+    const kopf = document.querySelector("header").offsetHeight;
+    window.scrollTo(0, $("#teil-tagebuch").getBoundingClientRect().top + window.scrollY - kopf);
+  },
   "tb-tag": (el) => {
     if (tbDirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
     tbDirty = false;
@@ -5235,11 +5439,16 @@ const AKTIONEN = {
     if (!eingabe.trim()) { toast("Eintrag ist leer, so speichere ich nicht", true); return; }
     const tag = tbTag;
     const pfad = "Tagebuch/" + punktDatum(tag) + ".md";
+    const basis = nl(text(pfad));
     await mitToast(async () => {
       const vorhanden = await alleNotizNamen();
       const worte = parseSchlagworte(text("Dashboard/Schlagworte.md"));
       const stubs = [];
-      await transaktion([pfad], () => {
+      await transaktion([pfad], (texte) => {
+        // Nach einem Konflikt steht hier der neue Stand, etwa vom PC.
+        if (nl(texte[pfad]) !== basis) {
+          throw new Error("Der Eintrag hat sich am PC geändert. Nochmal speichern überschreibt ihn.");
+        }
         const kopie = new Map(vorhanden);
         const r = tagebuchSpeichern(eingabe, kopie, worte);
         stubs.length = 0;
