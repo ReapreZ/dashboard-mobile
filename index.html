@@ -675,9 +675,12 @@ function zeilenAus(text) {
 // Woertlich aus generate.datenzeilen, gleiche Grenzen, gleiche Luecken.
 function datenzeilen(text) {
   const raus = [];
-  let fence = false;
+  let fence = false, komm = false;
   for (const line of nl(text).split("\n")) {
     const s = line.trim();
+    // Mehrzeilige Kommentare, sonst wird ein Beispiel darin zum Termin.
+    if (komm) { komm = !s.includes("-->"); continue; }
+    if (!fence && s.startsWith("<!--")) { komm = !s.includes("-->"); continue; }
     if (s.startsWith("```")) { fence = !fence; continue; }
     if (fence || !s) continue;
     if (s.startsWith("#") || s.startsWith("<!--") || s.startsWith("|") || s.startsWith(">")) continue;
@@ -3140,7 +3143,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 38;
+const VERSION = 39;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
