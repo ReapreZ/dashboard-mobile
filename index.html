@@ -235,6 +235,16 @@ label.feld { display: block; font-size: 12.5px; color: var(--leise); margin-bott
 .trnotizzeile .tr-notiz { flex: 1 1 auto; margin-bottom: 0; }
 .knopf.schmal { width: auto; flex: 0 0 auto; padding: 11px 14px; font-size: 15px; }
 .trnotiz { color: var(--akzent); font-weight: 600; }
+.trnotizweg { border: 0; background: none; color: var(--leise); font: inherit; font-size: 18px; line-height: 1; padding: 8px 12px; margin: -8px 0; }
+.trnotizweg:active { color: #f87171; }
+/* Uebungen klappen ueber ihre Kopfzeile, zu bleiben Name und Bestwert. */
+.karte h3.trklapp { cursor: pointer; padding: 14px; margin: -14px -14px -4px; user-select: none; -webkit-user-select: none; }
+.trklapp .pfeil { display: inline-block; margin-right: 6px; font-size: 10px; transition: transform .15s; transform: rotate(90deg); }
+.trklapp .trheuteanz { display: none; color: var(--ok); }
+.trzu .trklapp .pfeil { transform: none; }
+.trzu .trklapp .trheuteanz { display: inline; }
+.karte.trzu h3.trklapp { margin-bottom: -14px; }
+.trzu .trinhalt { display: none; }
 /* Letzte Einheiten: zu wie eine Zeile in der Liste, aufgeklappt die Übungen
    in der Reihenfolge, in der sie eingetragen wurden, mit Gewicht und Wdh. */
 .treinheit summary .datum { color: var(--leise); font-weight: 400; }
@@ -336,14 +346,14 @@ animation:wrregen var(--d) linear var(--v) forwards}
 .kochzeile .wann.jetzt { color: var(--akzent); font-weight: 600; }
 .kochzeile .titel { flex: 1; overflow-wrap: anywhere; }
 .kochzeile .zu { display: block; color: var(--leise); font-size: 12px; }
-.reztitel { font-size: 17px; font-weight: 700; margin-bottom: 8px; overflow-wrap: anywhere;
+.reztitel { font-size: 17px; font-weight: 700; margin-bottom: 3px; overflow-wrap: anywhere;
   display: flex; align-items: baseline; gap: 8px; }
 .reztitel .pfeil { margin-left: auto; color: var(--leise); font-size: 12px;
   transition: transform .15s; flex: 0 0 auto; }
 /* Die ganze Rezeptkarte ist zugeklappt, sichtbar bleibt nur der Kopf. */
 .rezauf > summary { list-style: none; display: block; cursor: pointer; }
 .rezauf > summary::-webkit-details-marker { display: none; }
-.rezauf > summary .pills { margin-bottom: 0; }
+.rezauf > summary .pill { display: inline-block; margin-top: 8px; }
 .rezauf[open] > summary .reztitel .pfeil { transform: rotate(180deg); }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .pill {
@@ -353,15 +363,21 @@ animation:wrregen var(--d) linear var(--v) forwards}
 .pill.kat { color: var(--akzent); border-color: var(--akzent-dunkel); font-weight: 600; }
 .pill.ok { color: var(--ok); }
 .pill.naehr { white-space: normal; }
-.rezdet { border-top: 1px solid var(--rand); margin-top: 8px; }
-.rezdet summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 2px; font-weight: 600; font-size: 14.5px; }
-.rezdet summary::-webkit-details-marker { display: none; }
-.rezdet summary .anz { margin-left: auto; color: var(--leise); font-weight: 400; font-size: 13px; }
-.rezdet summary .pfeil { color: var(--leise); font-size: 11px; transition: transform .15s; }
-.rezdet[open] summary .pfeil { transform: rotate(180deg); }
+.rezzwischen { margin: 14px 0 6px; font-size: 14.5px; }
+.rezleiste { display: flex; gap: 8px; align-items: flex-start; }
+.rezleiste input { flex: 1 1 auto; min-width: 0; }
+.chip.rezmehr { display: none; }
+#rezfilter.alle .rezmehr { display: inline-block; }
+.rezwartung > summary { list-style: none; cursor: pointer; font-weight: 600; font-size: 14.5px; }
+.rezwartung > summary::-webkit-details-marker { display: none; }
+.rezwartung > summary::after { content: "▾"; float: right; color: var(--leise); font-size: 12px; transition: transform .15s; }
+.rezwartung[open] > summary::after { transform: rotate(180deg); }
+.rezwartung > summary .zusatz { color: var(--leise); font-weight: 400; margin-left: 6px; }
+a.aktion { text-decoration: none; }
 .rezliste { margin: 0 0 10px; padding-left: 22px; font-size: 14.5px; }
 .rezliste li { margin: 3px 0; overflow-wrap: anywhere; }
-.rezfuss { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rezfuss { display: flex; gap: 8px; margin-top: 12px; }
+.rezfuss .knopf:first-child { flex: 1 1 auto; width: auto; }
 .rezfuss .chip { font-size: 13.5px; padding: 6px 12px; text-decoration: none; }
 .katchips { margin-bottom: 4px; }
 .katchip { font-size: 13.5px; padding: 6px 12px; }
@@ -2134,6 +2150,12 @@ function trainingUebungAnlegen(text, tag, name) {
   return { text: joinZeilen(zeilen), name };
 }
 
+// Ausgeblendete Notizen bleiben in eigener Sektion stehen, wie am PC.
+function trainingNotizAblegen(zeilen, tag, uebung, notiz) {
+  if (notiz) sozialAnhaengen(zeilen, "Alte Notizen",
+    [iso(heute()) + " | " + trainingUebungstext(tag, uebung, notiz)]);
+}
+
 function trainingNotizSetzen(text, tag, uebung, notiz) {
   notiz = trainingNotiztext(notiz);
   const daten = parseTraining(text);
@@ -2148,6 +2170,7 @@ function trainingNotizSetzen(text, tag, uebung, notiz) {
       if (teil.tag.toLowerCase() === ziel.toLowerCase()
           && teil.name.toLowerCase() === ueb.toLowerCase()) {
         zeilen[j] = trainingUebungstext(teil.tag, teil.name, notiz);
+        if (!notiz) trainingNotizAblegen(zeilen, teil.tag, teil.name, teil.notiz);
         return { text: joinZeilen(zeilen), uebung: ueb, notiz };
       }
     }
@@ -2171,6 +2194,7 @@ function trainingUebungLoeschen(text, tag, name) {
         if (j > 0 && j < zeilen.length && !zeilen[j].trim() && !zeilen[j - 1].trim()) {
           zeilen.splice(j, 1);
         }
+        trainingNotizAblegen(zeilen, t, u, teil.notiz);
         return { text: joinZeilen(zeilen), name: weg };
       }
     }
@@ -2770,6 +2794,21 @@ function rezeptTags(tags, kategorien) {
   return out;
 }
 
+// Kurzfassung der Naehrwerte fuer die Karte, wie rezept_kurz am PC.
+function rezeptKurz(naehrwerte) {
+  const t = String(naehrwerte || "");
+  const teile = [];
+  let m = t.match(/([0-9]+(?:[.,][0-9]+)?) *kcal/i);
+  if (m) teile.push(m[1] + " kcal");
+  m = t.match(/([0-9]+(?:[.,][0-9]+)?) *g *Eiwei/i);
+  if (m) teile.push(m[1] + " g Eiweiß");
+  if (!teile.length) return "";
+  const je = t.match(/(?:^|[ ,])((?:je|pro) [^ ,;()]+)/i);
+  let bezug = je ? " " + je[1] : "";
+  if (/gesamt|ganzen/i.test(t)) bezug = " gesamt";
+  return (t.toLowerCase().startsWith("geschätzt") ? "ca. " : "") + teile.join(" · ") + bezug;
+}
+
 // Liest eine Rezept-Notiz. Fehlt ein Abschnitt, bleibt er einfach leer.
 function rezeptParsen(text, fallback) {
   let titel = "";
@@ -3079,7 +3118,7 @@ if (typeof module !== "undefined") {
     spielFortschrittTeile, spielFortschrittBauen,
     KATEGORIEN, KAT_KEYS, KAT_LABEL, KAT_ALIAS, KOCH_PREFIX,
     QUEUE_GRUNDGERUEST, katKey, katKeys, dienstName, listenzeile,
-    eintragszeilen, rohTags, rezeptTags, rezeptParsen, dateiname,
+    eintragszeilen, rohTags, rezeptTags, rezeptParsen, rezeptKurz, dateiname,
     rezeptText, rezeptNeu, rezeptBearbeiten, portionenLabel,
     parseKochplan, rezeptEinplanen, rezeptAusplanen, kochtermineUmbenennen,
     queueRest, parseRezeptQueue, queueZeilen, queueEintragSuchen,
@@ -3143,7 +3182,7 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 39;
+const VERSION = 41;
 
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
@@ -3841,6 +3880,19 @@ function renderSozial() {
 let trEingaben = {};   // uebung -> {gew, wdh}, damit die Felder beim
                        // Neuzeichnen nach jedem Satz gefuellt bleiben
 
+// Letzte Einheiten: fuenf stehen da, je Tippen kommen fuenf dazu.
+const TR_EINHEITEN = 5;
+let trEinheiten = TR_EINHEITEN;
+function trEinheitenText(alle) {
+  const rest = alle - trEinheiten;
+  return rest > 0 ? Math.min(TR_EINHEITEN, rest) + " weitere anzeigen" : "Weniger anzeigen";
+}
+
+// Zugeklappte Uebungen je Trainingstag, im localStorage unter trzu wie am PC.
+let trZu = {};
+try { trZu = JSON.parse(localStorage.getItem("trzu") || "{}") || {}; } catch (e) { trZu = {}; }
+function trZuKey(tag, uebung) { return (tag + "|" + uebung).toLowerCase(); }
+
 function trainingWann(d) {
   const n = tageDiff(heute(), d);
   if (n === 0) return "heute";
@@ -3892,15 +3944,27 @@ function renderTraining() {
 
       const notiz = trainingNotiz(d, akt, u);
 
-      b.push("<div class=\"karte\"><h3>" + esc(u) +
-        (bestes !== null ? " <span class=\"zusatz\">Max: " + trainingGewichtText(bestes) + " kg</span>" : "") + "</h3>");
+      const zu = !!trZu[trZuKey(akt, u)];
+      const anzHeute = heuteE ? heuteE.saetze.length : 0;
+      b.push("<div class=\"karte" + (zu ? " trzu" : "") + "\"><h3 class=\"trklapp\" role=\"button\" aria-expanded=\"" + !zu +
+        "\" data-aktion=\"training-klapp\" data-tag=\"" + esc(akt) + "\" data-uebung=\"" + esc(u) + "\">" +
+        (bestes !== null ? "<span class=\"zusatz\">Max: " + trainingGewichtText(bestes) + " kg</span>" : "") +
+        "<span class=\"pfeil\">▶</span>" + esc(u) +
+        (anzHeute ? " <span class=\"trheuteanz\">heute " + anzHeute + (anzHeute === 1 ? " Satz" : " Sätze") + "</span>" : "") +
+        "</h3><div class=\"trinhalt\">");
       if (frueher.length || notiz) {
         const teile = [];
         if (frueher.length) {
           const x = frueher[frueher.length - 1];
           teile.push("Zuletzt: " + trainingWann(x.datum) + ", " + esc(trainingSaetzeKurz(x.saetze)));
         }
-        if (notiz) teile.push("<span class=\"trnotiz\">" + esc(notiz) + "</span>");
+        if (notiz) {
+          // Letztes Wort und × bleiben in einer Zeile zusammen.
+          const vor = notiz.slice(0, notiz.lastIndexOf(" ") + 1);
+          teile.push("<span class=\"trnotiz\">" + esc(vor) + "</span><span style=\"white-space:nowrap\"><span class=\"trnotiz\">" +
+          esc(notiz.slice(vor.length)) + "</span><button class=\"trnotizweg\" aria-label=\"Notiz ausblenden\" data-aktion=\"training-notiz-weg\" data-tag=\"" +
+          esc(akt) + "\" data-uebung=\"" + esc(u) + "\">×</button></span>");
+        }
         b.push("<div class=\"hilfetext\">" + teile.join(" &middot; ") + "</div>");
       }
       if (heuteE) {
@@ -3923,7 +3987,7 @@ function renderTraining() {
           "<span class=\"zahlen\">" + esc(trainingSaetzeKurz(x.saetze)) + "</span></div></div>");
       }
       b.push("<button class=\"knopf zweit\" data-aktion=\"training-uebung-weg\" data-tag=\"" + esc(akt) + "\" data-uebung=\"" + esc(u) + "\" style=\"margin-top:8px\">Übung aus dem Plan nehmen</button>");
-      b.push("</details></div>");
+      b.push("</details></div></div>");
     }
 
     b.push("<div class=\"karte\"><h3>Übung hinzufügen <span class=\"zusatz\">" + esc(akt) + "</span></h3>" +
@@ -3938,18 +4002,18 @@ function renderTraining() {
       if (!gruppen.has(k)) gruppen.set(k, []);
       gruppen.get(k).push(x);
     }
-    const keys = Array.from(gruppen.keys()).sort().reverse().slice(0, 8);
+    const keys = Array.from(gruppen.keys()).sort().reverse();
     b.push("<div class=\"karte\"><h3>Letzte Einheiten</h3>");
     b.push("<div class=\"hilfetext\">Antippen zeigt die Übungen in der Reihenfolge, " +
       "in der du sie eingetragen hast, mit Gewicht und Wiederholungen.</div>");
-    for (const k of keys) {
+    keys.forEach((k, nr) => {
       const xs = gruppen.get(k);
       // Der Tagname kann selbst kein Pipe enthalten, der Parser ersetzt es.
       const trenn = k.indexOf("|");
       const datum = k.slice(0, trenn), tagname = k.slice(trenn + 1);
       let ns = 0;
       for (const x of xs) ns += x.saetze.length;
-      b.push("<details class=\"liste-details treinheit\"><summary>" +
+      b.push("<details class=\"liste-details treinheit\"" + (nr >= trEinheiten ? " hidden" : "") + "><summary>" +
         "<span class=\"pfeil\">▶</span>" +
         "<span class=\"datum\">" + kurzDatum(parseDateIso(datum)) + "</span>" +
         "<span>" + esc(tagname) + "</span>" +
@@ -3961,6 +4025,10 @@ function renderTraining() {
           "<span class=\"saetze\">" + esc(trainingSaetzeKurz(x.saetze)) + "</span></div>");
       });
       b.push("</details>");
+    });
+    if (keys.length > TR_EINHEITEN) {
+      b.push("<button class=\"knopf zweit\" data-aktion=\"training-einheiten-mehr\" style=\"margin-top:10px\">" +
+        trEinheitenText(keys.length) + "</button>");
     }
     b.push("</div>");
   }
@@ -4714,6 +4782,36 @@ function medFiltern() {
   if (jahrKarte) jahrKarte.classList.toggle("medfiltweg", !!q);
 }
 
+// Entwuerfe fuer Review und Gedanken. iOS beendet die App im Hintergrund ohne
+// Vorwarnung, und was nur im Textfeld steht, ist dann weg. Deshalb liegt jeder
+// Buchstabe sofort im localStorage und geht erst nach dem Speichern raus.
+const ENTWURF_KEY = "medentwurf";
+function entwuerfeLesen() {
+  try { return JSON.parse(localStorage.getItem(ENTWURF_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function entwurfHolen(art, kat, titel) {
+  return entwuerfeLesen()[[art, kat, titel].join("|")] || null;
+}
+function entwurfSetzen(art, kat, titel, wert) {
+  const alle = entwuerfeLesen(), key = [art, kat, titel].join("|");
+  if (wert) alle[key] = wert; else delete alle[key];
+  try { localStorage.setItem(ENTWURF_KEY, JSON.stringify(alle)); } catch (e) { /* Speicher voll */ }
+}
+function entwurfBinden(art, kat, titel, felder) {
+  for (const id of felder) {
+    $("#" + id).addEventListener("input", () => {
+      const wert = {};
+      for (const f of felder) wert[f] = $("#" + f).value;
+      entwurfSetzen(art, kat, titel, wert);
+    });
+  }
+}
+function entwurfHinweis(art, kat, titel) {
+  return "<div class=\"hilfetext\" style=\"margin-bottom:8px\">Dein Entwurf von vorhin, noch nicht gespeichert. " +
+    "<button class=\"chip\" data-aktion=\"medien-entwurf-weg\" data-art=\"" + art + "\" data-kat=\"" + esc(kat) +
+    "\" data-titel=\"" + esc(titel) + "\">Verwerfen</button></div>";
+}
+
 // Notiz erst laden, dann das Sheet zeigen: Gedanken liegen in der Notiz des
 // Titels, und die laedt das Handy sonst nur auf Antippen.
 async function medienGedankenLaden(kat, titel) {
@@ -4721,21 +4819,31 @@ async function medienGedankenLaden(kat, titel) {
   return gedankenTeilen(fund.eintrag.text || "").gedanken;
 }
 function medienGedankenSheet(kat, titel, gedanken) {
+  const entwurf = entwurfHolen("gedanken", kat, titel);
+  if (entwurf) gedanken = entwurf["med-gedanken"];
   sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(titel) + "</h2>" +
+    (entwurf ? entwurfHinweis("gedanken", kat, titel) : "") +
     "<label class=\"feld\">Gedanken, stehen später im Review</label>" +
     "<textarea id=\"med-gedanken\" style=\"min-height:160px\">" + esc(gedanken) + "</textarea>" +
     "<button class=\"knopf\" data-aktion=\"medien-gedanken\" data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\">Speichern</button>" +
     "<button class=\"aktion\" data-aktion=\"sheet-zu\">Abbrechen</button>");
+  entwurfBinden("gedanken", kat, titel, ["med-gedanken"]);
 }
 
 function medienFertigSheet(kat, titel, gedanken) {
   const k = medienKat(kat);
+  const entwurf = entwurfHolen("fertig", kat, titel);
+  const gedEntwurf = entwurfHolen("gedanken", kat, titel);
+  if (entwurf) gedanken = entwurf["med-text"];
+  else if (gedEntwurf) gedanken = gedEntwurf["med-gedanken"];
   sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(titel) + " <span class=\"zusatz\">" + esc(k[5]) + "</span></h2>" +
+    (entwurf ? entwurfHinweis("fertig", kat, titel) : "") +
     "<label class=\"feld\">Bewertung 0 bis 10, optional</label>" +
-    "<input type=\"number\" id=\"med-bew\" min=\"0\" max=\"10\" step=\"0.5\" inputmode=\"decimal\">" +
+    "<input type=\"number\" id=\"med-bew\" value=\"" + esc(entwurf ? entwurf["med-bew"] : "") + "\" min=\"0\" max=\"10\" step=\"0.5\" inputmode=\"decimal\">" +
     "<label class=\"feld\">Text dazu, optional, landet in der Notiz</label>" +
     "<textarea id=\"med-text\">" + esc(gedanken || "") + "</textarea>" +
     "<button class=\"knopf\" data-aktion=\"medien-fertig\" data-kat=\"" + esc(kat) + "\" data-titel=\"" + esc(titel) + "\" style=\"margin-top:8px\">Als " + esc(k[5]) + " speichern</button>");
+  entwurfBinden("fertig", kat, titel, ["med-bew", "med-text"]);
 }
 
 // Ein Antippen eines Eintrags, offen oder dabei, oeffnet dieses Sheet.
@@ -4768,6 +4876,8 @@ function medienBearbeitenSheet(kat, titel, zusatz, dabei, plattform) {
 
 let rezSuche = "";
 let rezFilter = "";
+let rezMehr = false;    // alle Kategorien zeigen statt nur der vier vorn
+const REZ_FILTER_VORN = ["schnell", "protein", "vegan", "mealprep"];
 let rezArt = "passt";   // Sortierung, solange etwas in der Suche steht
 
 function alleRezepte() {
@@ -4820,8 +4930,9 @@ function renderRezepte() {
 
   // Kochplan, steht als ganz normaler Termin im Kalender.
   if (kochplan.length) {
-    b.push("<div class=\"karte\"><h3>Kochplan <span class=\"zusatz\">" +
-      kochplan.length + " geplant</span></h3>");
+    const k0 = kochplan[0];
+    b.push("<details class=\"karte rezwartung\"><summary>Kochplan <span class=\"zusatz\">" + esc(kurzDatum(k0.datum)) + " " +
+      esc(k0.titel) + (kochplan.length > 1 ? " und " + (kochplan.length - 1) + " weitere" : "") + "</span></summary>");
     for (const k of kochplan.slice(0, 12)) {
       const tage = tageDiff(k.datum, heute());
       const wann = tage === 0 ? "heute" : tage === 1 ? "morgen" : "in " + tage + " Tagen";
@@ -4831,34 +4942,37 @@ function renderRezepte() {
         "<button class=\"chip\" data-aktion=\"rez-absagen\" data-titel=\"" + esc(k.titel) +
         "\" data-datum=\"" + iso(k.datum) + "\">Absagen</button></div>");
     }
-    b.push("</div>");
+    b.push("</details>");
   }
 
   // Suchen und filtern. Beides laeuft ohne Neuaufbau, damit die Tastatur
   // beim Tippen nicht zuklappt.
   b.push("<div class=\"karte\"><h3>Rezepte <span class=\"zusatz\" id=\"rezzahl\">" +
     rezepte.length + "</span></h3>");
-  b.push("<input type=\"text\" id=\"rezsuche\" placeholder=\"Suchen oder was du da hast: Hähnchen, Reis\" " +
-    "autocomplete=\"off\" value=\"" + esc(rezSuche) + "\">");
+  b.push("<div class=\"rezleiste\"><input type=\"text\" id=\"rezsuche\" placeholder=\"Suche: Tofu, Reis\" " +
+    "autocomplete=\"off\" value=\"" + esc(rezSuche) + "\">" +
+    "<button class=\"knopf schmal\" data-aktion=\"rez-neu\">+ Rezept</button></div>");
   b.push("<div class=\"chips\" id=\"rezsort\" hidden>" + [["passt", "Passt am besten"], ["protein", "Meiste Protein"], ["dauer", "Schnellste"]].map((x) =>
     "<button class=\"chip" + (rezArt === x[0] ? " an" : "") + "\" data-aktion=\"rez-sort\" data-sort=\"" + x[0] + "\">" + x[1] + "</button>").join("") + "</div>");
   const zaehler = {};
   for (const r of rezepte) for (const k of r.kategorien) zaehler[k] = (zaehler[k] || 0) + 1;
-  b.push("<div class=\"chips\" id=\"rezfilter\">");
+  b.push("<div class=\"chips" + (rezMehr ? " alle" : "") + "\" id=\"rezfilter\">");
   b.push("<button class=\"chip" + (rezFilter ? "" : " an") + "\" data-aktion=\"rez-filter\" data-filter=\"\">Alle" +
     "<span class=\"strk\">" + rezepte.length + "</span></button>");
-  for (const k of KAT_KEYS) {
-    if (!zaehler[k]) continue;
-    b.push("<button class=\"chip" + (rezFilter === k ? " an" : "") + "\" data-aktion=\"rez-filter\" data-filter=\"" +
-      esc(k) + "\">" + esc(KAT_LABEL[k]) + "<span class=\"strk\">" + zaehler[k] + "</span></button>");
+  const rest = KAT_KEYS.filter((k) => zaehler[k] && !REZ_FILTER_VORN.includes(k));
+  for (const k of REZ_FILTER_VORN.filter((x) => zaehler[x]).concat(rest)) {
+    b.push("<button class=\"chip" + (rezFilter === k ? " an" : "") + (rest.includes(k) ? " rezmehr" : "") +
+      "\" data-aktion=\"rez-filter\" data-filter=\"" + esc(k) + "\">" + esc(KAT_LABEL[k]) +
+      "<span class=\"strk\">" + zaehler[k] + "</span></button>");
   }
-  b.push("</div>");
-  b.push("<button class=\"knopf\" data-aktion=\"rez-neu\" style=\"margin-top:10px\">+ Neues Rezept</button>");
-  b.push("</div>");
+  if (rest.length) {
+    b.push("<button class=\"chip leise\" data-aktion=\"rez-mehr\">" + (rezMehr ? "Weniger" : "Mehr") + "</button>");
+  }
+  b.push("</div></div>");
 
   if (!rezepte.length) {
     b.push("<div class=\"karte\"><div class=\"leer\">Noch keine Rezepte geladen. " +
-      "Einmal oben aktualisieren, oder leg unten eins an.</div></div>");
+      "Einmal oben aktualisieren, oder leg oben eins an.</div></div>");
   }
 
   b.push("<div id=\"rezliste\">");
@@ -4870,58 +4984,45 @@ function renderRezepte() {
       "\" data-suche=\"" + esc(such) + "\" data-pos=\"" + rezPos + "\" data-zutaten=\"" + esc(r.zutaten.join("|")) +
       "\" data-naehr=\"" + esc(r.naehrwerte) + "\" data-dauer=\"" + esc(r.dauer) + "\">");
     b.push("<div class=\"hilfetext rezpasst\" hidden></div>");
-    // Zugeklappt zeigt die Karte nur Titel, Naehrwerte, Dauer und Tags.
-    // Alles andere kommt erst beim Auftippen.
-    const kopf = [];
-    if (r.naehrwerte) kopf.push("<span class=\"pill naehr\">" + esc(r.naehrwerte) + "</span>");
-    if (r.dauer) kopf.push("<span class=\"pill\">" + esc(r.dauer) + "</span>");
-    for (const t of r.tags) kopf.push("<span class=\"pill\">#" + esc(t) + "</span>");
+    // Zu zeigt die Karte nur Titel, kcal, Eiweiss und Dauer, ein Tipp oeffnet
+    // das ganze Rezept.
+    const kurz = [rezeptKurz(r.naehrwerte), r.dauer].filter(Boolean).join(" · ");
     b.push("<details class=\"rezauf\"><summary>" +
       "<div class=\"reztitel\">" + esc(r.titel) + "<span class=\"pfeil\">▾</span></div>" +
-      (kopf.length ? "<div class=\"pills\">" + kopf.join("") + "</div>" : "") +
+      (kurz ? "<div class=\"hilfetext\">" + esc(kurz) + "</div>" : "") +
+      (geplant[r.titel] || []).slice(0, 2).map((d) =>
+        "<span class=\"pill ok\">geplant " + esc(kurzDatum(d)) + "</span>").join(" ") +
       "</summary>");
 
-    const pills = [];
-    for (const d of (geplant[r.titel] || []).slice(0, 2)) {
-      pills.push("<span class=\"pill ok\">geplant " + esc(kurzDatum(d)) + "</span>");
-    }
-    for (const k of r.kategorien) pills.push("<span class=\"pill kat\">" + esc(KAT_LABEL[k]) + "</span>");
-    if (r.portionen) pills.push("<span class=\"pill\">" + esc(portionenLabel(r.portionen)) + "</span>");
-    if (pills.length) b.push("<div class=\"pills\">" + pills.join("") + "</div>");
-
-    b.push("<details class=\"rezdet\"><summary><span class=\"pfeil\">▾</span> Zutaten" +
-      "<span class=\"anz\">" + (r.zutaten.length ? r.zutaten.length + " Stück" : "keine") + "</span></summary>");
+    b.push("<h4 class=\"rezzwischen\">Zutaten</h4>");
     b.push(r.zutaten.length
       ? "<ul class=\"rezliste\">" + r.zutaten.map((z) => "<li>" + esc(z) + "</li>").join("") + "</ul>"
       : "<div class=\"leer\">Keine Zutaten in der Notiz.</div>");
-    b.push("</details>");
-
     if (r.zubereitung.length) {
-      b.push("<details class=\"rezdet\"><summary><span class=\"pfeil\">▾</span> Zubereitung" +
-        "<span class=\"anz\">" + r.zubereitung.length + " Schritte</span></summary>" +
-        "<ol class=\"rezliste\">" + r.zubereitung.map((s) => "<li>" + esc(s) + "</li>").join("") +
-        "</ol></details>");
+      b.push("<h4 class=\"rezzwischen\">Zubereitung</h4><ol class=\"rezliste\">" +
+        r.zubereitung.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>");
     }
+
+    const pills = r.kategorien.map((k) => "<span class=\"pill kat\">" + esc(KAT_LABEL[k]) + "</span>");
+    if (r.portionen) pills.push("<span class=\"pill\">" + esc(portionenLabel(r.portionen)) + "</span>");
+    if (r.naehrwerte) pills.push("<span class=\"pill naehr\">" + esc(r.naehrwerte) + "</span>");
+    for (const t of r.tags) pills.push("<span class=\"pill\">#" + esc(t) + "</span>");
+    if (pills.length) b.push("<div class=\"pills\">" + pills.join("") + "</div>");
 
     const idx = "data-datei=\"" + esc(r.datei) + "\" data-titel=\"" + esc(r.titel) + "\"";
     b.push("<div class=\"rezfuss\">" +
-      "<button class=\"chip\" data-aktion=\"rez-plan\" " + idx + ">Einplanen</button>" +
-      "<button class=\"chip\" data-aktion=\"rez-bearbeiten\" " + idx + ">Bearbeiten</button>" +
-      "<button class=\"chip\" data-aktion=\"rez-archiv-frage\" " + idx + ">Archivieren</button>" +
-      (r.quelle ? "<a class=\"chip\" href=\"" + esc(r.quelle) + "\" target=\"_blank\" rel=\"noopener\">" +
-        esc(dienstName(r.quelle)) + "</a>" : "") + "</div>");
+      "<button class=\"knopf\" data-aktion=\"rez-plan\" " + idx + ">Einplanen</button>" +
+      "<button class=\"knopf zweit schmal\" aria-label=\"Mehr\" data-aktion=\"rez-menue\" " + idx +
+      " data-quelle=\"" + esc(r.quelle) + "\">⋯</button></div>");
     b.push("</details>");
     b.push("</article>");
   }
   b.push("</div>");
 
   // Video-Warteschlange
-  b.push("<div class=\"karte\"><h3>Rezept aus einem Video</h3>" +
-    "<div class=\"hilfetext\">Link von TikTok, Instagram oder YouTube rein, " +
-    "Claude macht daraus ein fertiges Rezept.</div>" +
-    "<button class=\"knopf zweit\" data-aktion=\"rez-video\" style=\"margin-top:10px\">+ Video in die Warteschlange</button>");
   if (queue.offen.length) {
-    b.push("<div class=\"sektionstitel\" style=\"margin-top:12px\">Wartet auf Claude</div>");
+    b.push("<details class=\"karte rezwartung\"><summary>Video-Warteschlange <span class=\"zusatz\">" +
+      queue.offen.length + " offen</span></summary>");
     for (const q of queue.offen) {
       b.push("<div class=\"wartezeile\"><span class=\"pill\">" + esc(q.dienst) + "</span>" +
         "<span class=\"titel\"><a href=\"" + esc(q.url) + "\" target=\"_blank\" rel=\"noopener\">" +
@@ -4931,11 +5032,8 @@ function renderRezepte() {
         "<span class=\"zu\">" + esc(q.wann.slice(5)) + "</span></span>" +
         "<button class=\"chip\" data-aktion=\"rez-queue-weg\" data-url=\"" + esc(q.url) + "\">Weg</button></div>");
     }
-  } else if (queue.fertig.length) {
-    b.push("<div class=\"hilfetext\" style=\"margin-top:10px\">Warteschlange leer, " +
-      queue.fertig.length + " Video" + (queue.fertig.length === 1 ? "" : "s") + " schon verarbeitet.</div>");
+    b.push("</details>");
   }
-  b.push("</div>");
 
   $("#blatt-rezepte").innerHTML = b.join("");
   const suche = $("#rezsuche");
@@ -5342,6 +5440,30 @@ const AKTIONEN = {
         return { "Dashboard/Training.md": r.text, "Dashboard/Habits.md": h.text };
       }, "Mobil: Training " + uebung), "Satz notiert");
   },
+  "training-klapp": (el) => {
+    // Nur umschalten, nicht neu rendern: getippte Gewichte bleiben stehen.
+    const key = trZuKey(el.dataset.tag, el.dataset.uebung);
+    if (trZu[key]) delete trZu[key]; else trZu[key] = 1;
+    try { localStorage.setItem("trzu", JSON.stringify(trZu)); } catch (e) { /* egal */ }
+    el.closest(".karte").classList.toggle("trzu", !!trZu[key]);
+    el.setAttribute("aria-expanded", String(!trZu[key]));
+  },
+  "training-einheiten-mehr": (el) => {
+    const alle = Array.from(document.querySelectorAll("#blatt-training .treinheit"));
+    trEinheiten = trEinheiten >= alle.length ? TR_EINHEITEN : trEinheiten + TR_EINHEITEN;
+    alle.forEach((x, i) => { x.hidden = i >= trEinheiten; });
+    el.textContent = trEinheitenText(alle.length);
+  },
+  "training-notiz-weg": async (el) => {
+    const { tag, uebung } = el.dataset;
+    if (!confirm("Notiz zu " + uebung + " ausblenden? Sie bleibt in Training.md unter Alte Notizen stehen.")) return;
+    el.disabled = true;
+    await mitToast(() => transaktion(["Dashboard/Training.md"],
+      (texte) => ({ "Dashboard/Training.md":
+        trainingNotizSetzen(texte["Dashboard/Training.md"], tag, uebung, "").text }),
+      "Mobil: Notiz " + uebung + " ausgeblendet"), "Notiz ausgeblendet");
+    el.disabled = false;
+  },
   "training-satz-edit": (el) => {
     const { tag, uebung } = el.dataset;
     const nr = parseInt(el.dataset.nr, 10);
@@ -5529,6 +5651,11 @@ const AKTIONEN = {
     try { medienGedankenSheet(kat, titel, await medienGedankenLaden(kat, titel)); }
     catch (e) { toast("Laden fehlgeschlagen: " + e.message, true); }
   },
+  "medien-entwurf-weg": async (el) => {
+    const { art, kat, titel } = el.dataset;
+    entwurfSetzen(art, kat, titel, null);
+    await AKTIONEN[art === "fertig" ? "medien-fertig-frage" : "medien-gedanken-sheet"](el);
+  },
   "medien-gedanken": async (el) => {
     const { kat, titel } = el.dataset;
     const wert = $("#med-gedanken").value;
@@ -5540,7 +5667,8 @@ const AKTIONEN = {
       await transaktion([fund.pfad],
         (texte) => ({ [fund.pfad]: gedankenSetzen(texte[fund.pfad], wert) }),
         "Mobil: Gedanken zu " + titel);
-      sheetZu();
+      entwurfSetzen("gedanken", kat, titel, null);
+      if (el.isConnected) sheetZu();
     }, "Gespeichert");
     el.disabled = false;
   },
@@ -5565,25 +5693,38 @@ const AKTIONEN = {
     const { kat, titel } = el.dataset;
     const bew = $("#med-bew").value.trim();
     const textOpt = $("#med-text").value.trim();
-    sheetZu();
+    // Wie bei den Gedanken: das Sheet geht erst nach dem Speichern zu.
+    el.disabled = true;
     const k = medienKat(kat);
     const wl = "Medien/" + k[2], gl = "Medien/" + k[3];
     await mitToast(async () => {
       const fund = await medienNotizFinden(kat, titel);
       await transaktion([wl, gl, fund.pfad], (texte) => {
         const r = medienFertig(texte[wl], texte[gl], titel, bew, iso(heute()));
-        const out = { [wl]: r.wlText, [gl]: r.glText };
+        const out = {};
         const neu = [];
         if (r.zusatz) neu.push(r.zusatz);
         if (r.note || textOpt) neu.push((r.note.trim() + " " + textOpt).trim());
         // Die Gedanken standen vorausgefuellt im Review, der Block geht raus.
         let alt = texte[fund.pfad];
         if (nl(alt).includes(GED_AUF)) alt = out[fund.pfad] = notizText(gedankenTeilen(alt).rest);
-        const n = medienNotizErgaenzen(alt, neu);
-        if (n !== null) out[fund.pfad] = n;
+        // Bricht das Netz zwischen den drei Dateien ab, muss ein zweiter
+        // Versuch durchlaufen und darf nichts doppelt schreiben. Deshalb erst
+        // der Text, dann die Fertig-Liste, und die Watchliste zuletzt.
+        if (!("\n" + rstripNl(nl(alt))).endsWith("\n" + neu.join("\n"))) {
+          const n = medienNotizErgaenzen(alt, neu);
+          if (n !== null) out[fund.pfad] = n;
+        }
+        const letzte = zeilenAus(r.glText).filter((z) => z.trim()).pop();
+        if (!zeilenAus(texte[gl]).includes(letzte)) out[gl] = r.glText;
+        out[wl] = r.wlText;
         return out;
       }, "Mobil: " + titel + " " + k[5]);
+      entwurfSetzen("fertig", kat, titel, null);
+      entwurfSetzen("gedanken", kat, titel, null);
+      if (el.isConnected) sheetZu();
     }, "Als " + k[5] + " gespeichert");
+    el.disabled = false;
   },
   "medien-start": async (el) => {
     const { kat, titel } = el.dataset;
@@ -5740,7 +5881,26 @@ const AKTIONEN = {
     rezFiltern();
   },
   "katchip": (el) => el.classList.toggle("an"),
-  "rez-neu": () => rezeptSheet(null),
+  "rez-mehr": (el) => {
+    rezMehr = !rezMehr;
+    $("#rezfilter").classList.toggle("alle", rezMehr);
+    el.textContent = rezMehr ? "Weniger" : "Mehr";
+  },
+  "rez-neu": () => sheetOeffnen("<div class=\"griff\"></div><h2>Neues Rezept</h2>" +
+    "<button class=\"aktion\" data-aktion=\"rez-selbst\">Selbst eintragen</button>" +
+    "<button class=\"aktion\" data-aktion=\"rez-video\">Aus Video<small>Link rein, Claude macht daraus ein Rezept</small></button>" +
+    "<button class=\"aktion\" data-aktion=\"sheet-zu\">Abbrechen</button>"),
+  "rez-selbst": () => rezeptSheet(null),
+  "rez-menue": (el) => {
+    const { datei, titel, quelle } = el.dataset;
+    const idx = "data-datei=\"" + esc(datei) + "\" data-titel=\"" + esc(titel) + "\"";
+    sheetOeffnen("<div class=\"griff\"></div><h2>" + esc(titel) + "</h2>" +
+      "<button class=\"aktion\" data-aktion=\"rez-bearbeiten\" " + idx + ">Bearbeiten</button>" +
+      (quelle ? "<a class=\"aktion\" href=\"" + esc(quelle) + "\" target=\"_blank\" rel=\"noopener\">Quelle öffnen<small>" +
+        esc(dienstName(quelle)) + "</small></a>" : "") +
+      "<button class=\"aktion\" data-aktion=\"rez-archiv-frage\" " + idx + ">Archivieren</button>" +
+      "<button class=\"aktion\" data-aktion=\"sheet-zu\">Abbrechen</button>");
+  },
   "rez-bearbeiten": (el) => rezeptSheet(el.dataset.datei),
   "rez-speichern": async (el) => {
     const datei = el.dataset.datei;
