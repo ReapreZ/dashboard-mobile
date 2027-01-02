@@ -82,6 +82,8 @@ main { padding: 14px 14px 8px; max-width: 640px; margin: 0 auto; }
   border: 2px solid var(--leise); border-radius: 50%; background: none;
 }
 .todo .kreis:active { border-color: var(--akzent); }
+.rtfertig .kreis { background: var(--ok); border-color: var(--ok); color: #fff; font-size: 13px; line-height: 1; padding: 0; }
+.rtfertig .text { text-decoration: line-through; color: var(--leise); }
 .todo .inhalt { flex: 1; min-width: 0; }
 .todo .text { word-wrap: break-word; overflow-wrap: anywhere; }
 .todo .text a { color: var(--akzent); text-decoration: none; }
@@ -3082,6 +3084,150 @@ function rezeptQueueWeg(text, url) {
   return { text: joinZeilen(zeilen), weg };
 }
 
+// ------------------------------------------------------------- Routinen
+// 1:1 aus aktionen.py, Paritaetstest: paritaet_routinen.py.
+
+const ROUTINE_LOG_RE = /^\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(.+?)\s*$/;
+
+function routineRhythmus(text) {
+  const t = String(text || "").trim().toLowerCase();
+  const m = t.match(/[0-9]+/);
+  if (m) {
+    const n = parseInt(m[0], 10) * (t.includes("woche") ? 7 : 1);
+    return n >= 1 && n <= 365 ? { alle: n } : null;
+  }
+  if (["täglich", "taeglich", "jeden tag"].includes(t)) return { alle: 1 };
+  const tage = [];
+  for (const w of t.split(/[\s,]+/)) {
+    const i = WOCHENTAGE.indexOf(capitalize(w.slice(0, 2)));
+    if (i >= 0 && !tage.includes(i)) tage.push(i);
+  }
+  return tage.length ? { tage: tage.sort((a, b) => a - b) } : null;
+}
+
+function routineRhythmusText(r) {
+  if (r.tage) return r.tage.map((i) => WOCHENTAGE[i]).join(" ");
+  if (r.alle === 1) return "täglich";
+  if (r.alle >= 14 && r.alle % 7 === 0) return "alle " + r.alle / 7 + " Wochen";
+  return "alle " + r.alle + " Tage";
+}
+
+function routineDran(r, ab, letzte, tag) {
+  if (r.alle) return letzte ? addDays(letzte, r.alle) : ab || tag;
+  let zuletzt = tag;
+  while (!r.tage.includes(weekday(zuletzt))) zuletzt = addDays(zuletzt, -1);
+  if ((!letzte || letzte < zuletzt) && (!ab || ab <= zuletzt)) return zuletzt;
+  let d = addDays(tag, 1);
+  if (ab && ab > d) d = ab;
+  while (!r.tage.includes(weekday(d))) d = addDays(d, 1);
+  return d;
+}
+
+function parseRoutinen(text, tag) {
+  const ab_schnitte = abschnitte(text);
+  const letzter = new Map();
+  for (const z of ab_schnitte["Log"] || []) {
+    const m = z.match(ROUTINE_LOG_RE);
+    const d = m ? parseDateIso(m[1]) : null;
+    if (!d || d > tag) continue;
+    const k = m[2].toLowerCase();
+    if (!letzter.has(k) || letzter.get(k) < d) letzter.set(k, d);
+  }
+  const raus = [], gesehen = new Set();
+  for (const z of ab_schnitte["Routinen"] || []) {
+    const teile = z.split("|").map((x) => x.trim());
+    const r = teile.length > 1 ? routineRhythmus(teile[1]) : null;
+    const key = teile[0].toLowerCase();
+    if (!r || !teile[0] || gesehen.has(key)) continue;
+    gesehen.add(key);
+    const m = teile.length > 2 ? teile[2].match(/\d{4}-\d{2}-\d{2}/) : null;
+    const ab = m ? parseDateIso(m[0]) : null;
+    const letzte = letzter.get(key) || null;
+    const dran = routineDran(r, ab, letzte, tag);
+    const erledigt = !!letzte && gleich(letzte, tag);
+    raus.push({ name: teile[0], rhythmus: routineRhythmusText(r), ab, letzte,
+      dran, erledigt, offen: dran <= tag && !erledigt });
+  }
+  return raus;
+}
+
+function routineZeilen(text) {
+  const zeilen = zeilenAus(text);
+  return zeilen.length ? zeilen
+    : ["# Routinen", "", "---", "", "## Routinen", "", "## Log"];
+}
+
+function routineFinden(zeilen, name) {
+  const i = sektionIndex(zeilen, "Routinen");
+  if (i === null) return null;
+  const such = String(name || "").trim().toLowerCase();
+  for (const j of trainingDatenzeilen(zeilen, i, sektionEnde(zeilen, i))) {
+    if (zeilen[j].split("|")[0].trim().toLowerCase() === such) return j;
+  }
+  return null;
+}
+
+function routineAbhaken(text, name, an, tagIso) {
+  const zeilen = routineZeilen(text);
+  const j = routineFinden(zeilen, name);
+  if (j === null) throw new Error("Routine gibt es nicht: " + name);
+  name = zeilen[j].split("|")[0].trim();
+  const i = sektionSichern(zeilen, "Log");
+  const treffer = trainingDatenzeilen(zeilen, i, sektionEnde(zeilen, i)).filter((k) => {
+    const m = zeilen[k].match(ROUTINE_LOG_RE);
+    return m && m[1] === tagIso && m[2].toLowerCase() === name.toLowerCase();
+  });
+  if (an && !treffer.length) zeileAnsEnde(zeilen, "Log", tagIso + " | " + name);
+  else if (!an) for (const k of treffer.reverse()) zeilen.splice(k, 1);
+  return joinZeilen(zeilen);
+}
+
+function routineSpeichern(text, name, rhythmus, alt, tagIso) {
+  name = trainingName(name, 60, "Name");
+  if (name.startsWith("<!--") || name.startsWith("```")) throw new Error("Ungültiger Name: " + name);
+  let r = routineRhythmus(rhythmus);
+  if (!r) throw new Error("Rhythmus fehlt");
+  r = routineRhythmusText(r);
+  const zeilen = routineZeilen(text);
+  alt = String(alt || "").trim();
+  const da = routineFinden(zeilen, name);
+  if (!alt) {
+    if (da !== null) throw new Error("Gibt es schon: " + name);
+    zeileAnsEnde(zeilen, "Routinen", name + " | " + r + " | ab " + tagIso);
+    return joinZeilen(zeilen);
+  }
+  const j = routineFinden(zeilen, alt);
+  if (j === null) throw new Error("Routine gibt es nicht: " + alt);
+  if (da !== null && da !== j) throw new Error("Gibt es schon: " + name);
+  const teile = zeilen[j].split("|").map((x) => x.trim());
+  const altR = teile.length > 2 ? routineRhythmus(teile[1]) : null;
+  const ab = altR && routineRhythmusText(altR) === r ? teile[2] : "ab " + tagIso;
+  zeilen[j] = name + " | " + r + " | " + ab;
+  const i = sektionIndex(zeilen, "Log");
+  if (i !== null && name !== teile[0]) {
+    for (const k of trainingDatenzeilen(zeilen, i, sektionEnde(zeilen, i))) {
+      const m = zeilen[k].match(ROUTINE_LOG_RE);
+      if (m && m[2].toLowerCase() === teile[0].toLowerCase()) zeilen[k] = m[1] + " | " + name;
+    }
+  }
+  return joinZeilen(zeilen);
+}
+
+function routineLoeschen(text, name) {
+  const zeilen = routineZeilen(text);
+  const j = routineFinden(zeilen, name);
+  if (j === null) throw new Error("Routine gibt es nicht: " + name);
+  zeilen.splice(j, 1);
+  return joinZeilen(zeilen);
+}
+
+function routineWann(d, tag) {
+  const n = tageDiff(d, tag);
+  if (n < 0) return n === -1 ? "seit gestern" : "seit " + -n + " Tagen";
+  if (n < 2) return ["heute", "morgen"][n];
+  return WOCHENTAGE[weekday(d)] + " " + iso(d).slice(8) + "." + iso(d).slice(5, 7) + ".";
+}
+
 // ===CORE-END===
 
 if (typeof module !== "undefined") {
@@ -3123,6 +3269,8 @@ if (typeof module !== "undefined") {
     parseKochplan, rezeptEinplanen, rezeptAusplanen, kochtermineUmbenennen,
     queueRest, parseRezeptQueue, queueZeilen, queueEintragSuchen,
     queueZeile, zeileAnsEnde, rezeptQueueAnlegen, rezeptQueueWeg,
+    routineRhythmus, routineRhythmusText, parseRoutinen, routineAbhaken,
+    routineSpeichern, routineLoeschen, routineWann,
   };
 }
 
@@ -3182,8 +3330,9 @@ function sheetZu() {
 
 // ------------------------------------------------- Einstellungen, Ablage
 
-const VERSION = 41;
+const VERSION = 42;
 
+const ROUTINEN_PFAD = "Dashboard/Routinen.md";
 const CFG_KEY = "dashmobil-cfg";
 const CACHE_KEY = "dashmobil-cache";
 
@@ -3359,7 +3508,7 @@ async function aktualisieren(leise) {
 
     const feste = ["Dashboard/Kalender.md", "Dashboard/Habits.md",
       "Dashboard/Schichten.md", "Dashboard/Gesundheit.md",
-      "Dashboard/Sozial.md", "Dashboard/Training.md",
+      "Dashboard/Sozial.md", "Dashboard/Training.md", ROUTINEN_PFAD,
       "Dashboard/Schlagworte.md", "Dashboard/Medien-Meta.md",
       "Dashboard/Erledigt.md", REZEPT_QUEUE_PFAD];
     for (const k of MEDIEN_KAT) feste.push("Medien/" + k[2], "Medien/" + k[3]);
@@ -3549,6 +3698,58 @@ async function tbSatzSpeichern(roh, stimmung) {
   tbSatzLaeuft = false;
 }
 
+// Karte Heute dran: Termine, Todos und Routinen von heute.
+function planHtml(h, todos) {
+  const alle = parseRoutinen(text(ROUTINEN_PFAD), h);
+  const zeigen = alle.filter((r) => r.offen || r.erledigt)
+    .sort((x, y) => (x.erledigt - y.erledigt) || (x.dran - y.dran));
+  const termine = parseKalender(text("Dashboard/Kalender.md")).filter((t) => gleich(t.datum, h));
+  let b = "<div class=\"karte\"><h3>Heute dran</h3>";
+  for (const t of termine) {
+    b += "<div class=\"termin\" data-aktion=\"termin-menue\" data-datum=\"" + iso(t.datum) + "\" data-titel=\"" + esc(t.titel) + "\">" +
+      "<span class=\"wann\">" + esc(t.zeit || "Termin") + "</span><span class=\"titel\">" + verlinke(t.titel) + "</span></div>";
+  }
+  b += todos.map((t) => todoZeileHtml(t, false)).join("");
+  for (const r of zeigen) {
+    b += "<div class=\"todo" + (r.erledigt ? " rtfertig" : "") + "\">" +
+      "<button class=\"kreis\" data-aktion=\"routine-haken\" data-name=\"" + esc(r.name) + "\" data-an=\"" + (r.erledigt ? "" : "1") + "\" aria-label=\"" + (r.erledigt ? "doch nicht erledigt" : "abhaken") + "\">" + (r.erledigt ? "✓" : "") + "</button>" +
+      "<div class=\"inhalt\" data-aktion=\"routine-sheet\" data-name=\"" + esc(r.name) + "\"><div class=\"text\">" + esc(r.name) + "</div>" +
+      "<div class=\"meta\"><span>" + esc(r.rhythmus) + "</span>" +
+      (r.offen && r.dran < h ? "<span class=\"ueberfaellig\">" + routineWann(r.dran, h) + "</span>" : "") + "</div></div></div>";
+  }
+  if (!termine.length && !todos.length && !zeigen.length) b += "<div class=\"leer\">Heute steht nichts an.</div>";
+  return b + "<div class=\"chips\" style=\"margin-top:10px\"><button class=\"chip\" data-aktion=\"routine-liste\">Routinen verwalten</button></div></div>";
+}
+
+function routineListeSheet() {
+  const h = heute();
+  sheetOeffnen("<div class=\"griff\"></div><h2>Routinen</h2>" +
+    parseRoutinen(text(ROUTINEN_PFAD), h).map((r) =>
+      "<button class=\"aktion\" data-aktion=\"routine-sheet\" data-name=\"" + esc(r.name) + "\">" + esc(r.name) +
+      "<small>" + esc(r.rhythmus) + ", dran " + routineWann(r.dran, h) + "</small></button>").join("") +
+    "<button class=\"knopf\" data-aktion=\"routine-sheet\" data-name=\"\">+ Neue Routine</button>");
+}
+
+function routineSheet(name) {
+  const r = parseRoutinen(text(ROUTINEN_PFAD), heute()).find((x) => x.name === name);
+  const rh = r ? routineRhythmus(r.rhythmus) : { alle: 2 };
+  sheetOeffnen("<div class=\"griff\"></div><h2>" + (r ? "Routine ändern" : "Neue Routine") + "</h2>" +
+    "<label class=\"feld\">Name</label><input type=\"text\" id=\"rt-name\" maxlength=\"60\" value=\"" + esc(r ? r.name : "") + "\" placeholder=\"Was steht regelmäßig an?\">" +
+    "<label class=\"feld\">Rhythmus</label><select id=\"rt-art\"><option value=\"alle\">alle X Tage</option><option value=\"tage\"" + (rh.tage ? " selected" : "") + ">an Wochentagen</option></select>" +
+    "<input type=\"number\" id=\"rt-n\" min=\"1\" max=\"365\" inputmode=\"numeric\" value=\"" + (rh.alle || 2) + "\">" +
+    "<div class=\"chips\" id=\"rt-tage\" style=\"margin-bottom:12px\">" + WOCHENTAGE.map((w, i) =>
+      "<button class=\"chip" + (rh.tage && rh.tage.includes(i) ? " an" : "") + "\" data-aktion=\"routine-tag\" data-wt=\"" + w + "\">" + w + "</button>").join("") + "</div>" +
+    "<button class=\"knopf\" data-aktion=\"routine-speichern\" data-alt=\"" + esc(r ? r.name : "") + "\">Speichern</button>" +
+    (r ? "<button class=\"aktion rot\" data-aktion=\"routine-loeschen\" data-name=\"" + esc(r.name) + "\">Löschen</button>" : ""));
+  const zeigen = () => {
+    const tage = $("#rt-art").value === "tage";
+    $("#rt-n").style.display = tage ? "none" : "";
+    $("#rt-tage").style.display = tage ? "" : "none";
+  };
+  $("#rt-art").addEventListener("change", zeigen);
+  zeigen();
+}
+
 function renderHeute() {
   const b = [tbSatzHtml()];
   const h = heute();
@@ -3569,9 +3770,13 @@ function renderHeute() {
   const todos = alleTodos().filter((t) => !t.done);
   const faellig = todos.filter((t) => t.due && tageDiff(t.due, h) <= 0);
   faellig.sort((x, y) => (x.due - y.due) || (PRIO_RANK[x.prio] - PRIO_RANK[y.prio]));
-  b.push("<div class=\"karte\"><h3>Fällig <span class=\"zusatz\">" + faellig.length + " offen</span></h3>");
-  if (faellig.length) b.push(faellig.map((t) => todoZeileHtml(t, true)).join(""));
-  else {
+  b.push(planHtml(h, faellig.filter((t) => gleich(t.due, h))));
+  const ueber = faellig.filter((t) => t.due < h);
+  if (ueber.length) {
+    b.push("<div class=\"karte\"><h3>Überfällig <span class=\"zusatz\">" + ueber.length + " offen</span></h3>");
+    b.push(ueber.map((t) => todoZeileHtml(t, true)).join("") + "</div>");
+  } else if (!faellig.length) {
+    b.push("<div class=\"karte\"><h3>Todos</h3>");
     // Nie leer: Wenn heute nichts ansteht, die naechsten 5 Todos zeigen,
     // zuerst die mit spaeterem Datum, danach undatierte nach Prio.
     const spaeter = todos.filter((t) => t.due && tageDiff(t.due, h) > 0)
@@ -3583,8 +3788,8 @@ function renderHeute() {
       b.push("<div class=\"leisezeile\">Heute nichts fällig. Als Nächstes:</div>");
       b.push(naechste.map((t) => todoZeileHtml(t, true)).join(""));
     } else b.push("<div class=\"leer\">Keine offenen Todos.</div>");
+    b.push("</div>");
   }
-  b.push("</div>");
 
   // Habits
   const habits = parseHabits(text("Dashboard/Habits.md"));
@@ -5357,6 +5562,37 @@ const AKTIONEN = {
       }
       return out;
     }, "Mobil: Todo angelegt"), "Todo angelegt");
+  },
+
+  "routine-liste": () => routineListeSheet(),
+  "routine-sheet": (el) => routineSheet(el.dataset.name),
+  "routine-tag": (el) => el.classList.toggle("an"),
+  "routine-haken": async (el) => {
+    const name = el.dataset.name, an = !!el.dataset.an, tag = iso(heute());
+    await mitToast(() => transaktion([ROUTINEN_PFAD],
+      (texte) => ({ [ROUTINEN_PFAD]: routineAbhaken(texte[ROUTINEN_PFAD], name, an, tag) }),
+      "Mobil: Routine " + name + (an ? " erledigt" : " wieder offen")));
+  },
+  "routine-speichern": async (el) => {
+    const alt = el.dataset.alt, name = $("#rt-name").value, tag = iso(heute());
+    const rhythmus = $("#rt-art").value === "tage"
+      ? Array.from(document.querySelectorAll("#rt-tage .an")).map((x) => x.dataset.wt).join(" ")
+      : "alle " + $("#rt-n").value + " Tage";
+    // Erst pruefen, damit das Sheet bei einem Fehler offen bleibt.
+    try { routineSpeichern(text(ROUTINEN_PFAD), name, rhythmus, alt, tag); }
+    catch (e) { toast(e.message, true); return; }
+    sheetZu();
+    await mitToast(() => transaktion([ROUTINEN_PFAD],
+      (texte) => ({ [ROUTINEN_PFAD]: routineSpeichern(texte[ROUTINEN_PFAD], name, rhythmus, alt, tag) }),
+      "Mobil: Routine gespeichert"), "Routine gespeichert");
+  },
+  "routine-loeschen": async (el) => {
+    const name = el.dataset.name;
+    if (!confirm("Routine " + name + " löschen?")) return;
+    sheetZu();
+    await mitToast(() => transaktion([ROUTINEN_PFAD],
+      (texte) => ({ [ROUTINEN_PFAD]: routineLoeschen(texte[ROUTINEN_PFAD], name) }),
+      "Mobil: Routine gelöscht"), "Routine gelöscht");
   },
 
   "habit": async (el) => {
